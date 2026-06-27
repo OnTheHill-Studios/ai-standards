@@ -21,6 +21,9 @@ Until then, the rule files in `rules/` are maintained directly in this project a
 
 | File | Purpose |
 |------|---------|
+| `README.md` | AI pipeline description; implementing agent start-here guide |
+| `HANDOFF.md` | Agent handoff protocol (Steps 1–5 + checklist) |
+| `template.md` | Spec template — copy this to author a new spec |
 | `rules/coding-standards.md` | C# naming, XML docs, formatting, AAA test patterns |
 | `rules/unity-standards.md` | Unity/ECS conventions, asset safety, test coverage |
 | `rules/excluded-paths.md` | Directories that must never be touched by any agent |

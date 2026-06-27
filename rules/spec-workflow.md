@@ -6,13 +6,13 @@ How to find, implement, and close out a spec. This applies to all implementing a
 
 ## Before Writing Any Code
 
-1. Read `ai-specs/README.md` to understand the pipeline
+1. Read `ai-specs/standards/README.md` to understand the pipeline
 2. Open `ai-specs/index.md` — find the earliest spec with status `Ready`
 3. Read that spec file in full (every section)
 4. Read all files listed in the spec's `## Context > Reads from` section
 5. Read `ai-specs/rules/coding-standards.md` and `ai-specs/rules/unity-standards.md`
 
-If joining mid-project or after an agent switch, follow `ai-specs/HANDOFF.md` first.
+If joining mid-project or after an agent switch, follow `ai-specs/standards/HANDOFF.md` (protocol) and `ai-specs/HANDOFF.md` (agent log) first.
 
 ---
 
