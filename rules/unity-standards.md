@@ -2,6 +2,8 @@
 
 These standards apply to all Unity-related code in this package, regardless of which AI agent is implementing.
 
+For ECS-specific conventions, see `unity-ecs-standards.md`. For UI Toolkit styling rules, see `unity-ui-toolkit-standards.md`.
+
 ---
 
 ## General Unity Rules
@@ -49,125 +51,9 @@ Before implementing any Unity API, verify the correct usage for the installed ve
 
 ---
 
-## Unity ECS Conventions
+## OTH Brand Colors
 
-- All ECS components must be `public struct` implementing `IComponentData`
-- Systems must extend `SystemBase` or implement `ISystem`
-- Every component must have a corresponding Authoring class in its own separate file
-- Baker classes must **not** contain XML doc comments inside object initializer blocks — they are valid only on the component's struct fields
-
-### Directory Structure
-
-```
-Runtime/Scripts/
-  Components/     ← IComponentData structs
-  Authoring/      ← MonoBehaviour + Baker pairs (one file per component)
-  Systems/        ← SystemBase implementations
-```
-
-### System Implementation — Always Use IJobEntity
-
-**Never use `Entities.ForEach`.** It is deprecated, does not support all component types (e.g. `LocalToWorld` cannot be passed as a lambda parameter), and cannot be Burst-compiled reliably.
-
-Instead, define a `[BurstCompile] partial struct MyJob : IJobEntity` at the **namespace level** (not nested inside the system class — source generators do not support nested `IJobEntity`). Schedule it from `SystemBase.OnUpdate`:
-
-```csharp
-[BurstCompile]
-public partial struct MyJob : IJobEntity
-{
-    [ReadOnly] public ComponentLookup<MyComponent> MyLookup;
-
-    public void Execute(ref MyStateComponent state, in LocalToWorld ltw)
-    {
-        // job body
-    }
-}
-
-public partial class MySystem : SystemBase
-{
-    protected override void OnUpdate()
-    {
-        new MyJob { MyLookup = GetComponentLookup<MyComponent>(isReadOnly: true) }
-            .ScheduleParallel();
-    }
-}
-```
-
-### Parallelization
-
-Before implementing any ECS system, explicitly ask: **can this work be parallelized?**
-
-In most cases it can. The decision tree:
-
-1. **Does the job read/write only per-entity component data with no shared state?** → Use `IJobEntity`, schedule with `.ScheduleParallel()`.
-2. **Does it need to write to a shared collection (e.g., a `NativeList`)?** → Use `IJobEntity` with a `[NativeDisableParallelForRestriction]` container, or split into a parallel gather + single-threaded reduction.
-3. **Does it require structural changes (add/remove components, instantiate, destroy)?** → Use an `EntityCommandBuffer` captured from `SystemAPI.GetSingleton<EndSimulationEntityCommandBufferSystem.Singleton>()`, schedule in parallel, then play back on the main thread.
-4. **Is the work genuinely single-threaded by design (e.g., singleton writes, ordered output)?** → Use `ISystem.OnUpdate` on the main thread and document why parallelization was ruled out.
-
-**Scheduling guidance:**
-
-| Situation | Schedule call |
-|-----------|---------------|
-| Writes to per-entity data only (independent entities) | `.ScheduleParallel()` |
-| Writes to shared/singleton state (e.g. a `NativeReference`) | `.Schedule()` |
-| Must read job results immediately on the main thread the same frame | `.Run()` |
-| Fewer than ~10 entities doing trivial work | `SystemAPI.Query<>` loop on main thread |
-
-Default to `.ScheduleParallel()`. Dropping to `.Schedule()` or `.Run()` requires a written justification comment at the call site.
-
-### Assembly References for ECS
-
-`LocalToWorld` and all transform components live in the `Unity.Transforms` assembly, which is **separate** from `Unity.Entities`. Always include both in `.asmdef` files that use transform data:
-
-```json
-"references": [
-  "Unity.Entities",
-  "Unity.Entities.Hybrid",
-  "Unity.Transforms",
-  "Unity.Burst",
-  "Unity.Collections",
-  "Unity.Mathematics"
-]
-```
-
----
-
-## UI Toolkit (USS) Styling
-
-When styling UI Toolkit elements, **never override Unity's built-in USS class names in code or in your own USS files**. Doing so silently clobbers Unity's defaults for every element of that type.
-
-Instead:
-
-1. **Create a new USS class** with a package-scoped name (e.g., `.oth-my-button`).
-2. **Apply it to the element** via `element.AddToClassList("oth-my-button")` in C#, or via the `class` attribute in UXML.
-3. Let the cascade do the work — your class overrides only what it declares, and Unity's defaults remain intact for everything else.
-
-```uss
-/* Correct — scoped class that layers on top of Unity defaults */
-.oth-primary-button {
-    background-color: #2A6496;
-    color: white;
-}
-
-/* WRONG — overrides Unity's built-in style for ALL buttons */
-.unity-button {
-    background-color: #2A6496;
-}
-```
-
-```csharp
-// Correct
-button.AddToClassList("oth-primary-button");
-
-// WRONG — inline style overrides applied in code bypass the USS pipeline
-button.style.backgroundColor = new Color(0.16f, 0.39f, 0.59f);
-```
-
-Apply inline `style.*` properties only for values that are genuinely dynamic at runtime (e.g., a width driven by a live data value). All static appearance must live in USS.
-
-### OTH Brand Colors
-
-See `brand-standards.md` for the full palette and JSON source URL. Use hex values from `palette.json` directly in USS files.
+See `brand-standards.md` for the full palette and JSON source URL. Use hex values from `palette.json` directly in USS files and wherever brand colors are needed.
 
 For the Unity Editor color picker, a `.colors` preset file is also available in the same repo:
 ```
@@ -205,7 +91,7 @@ Samples/                    ← committed name (CI renames to Samples~/ on publi
 ### What a Sample Must Include
 
 - **README.md** — step-by-step instructions a developer follows to construct the sample scene from scratch in the Unity Editor. It should explain what they are building, why each step matters, and what they should observe when it runs correctly.
-- **UXML** (if applicable) — the UI layout for the sample, using only scoped USS classes (see USS rules above).
+- **UXML** (if applicable) — the UI layout for the sample, using only scoped USS classes (see `unity-ui-toolkit-standards.md`).
 - **USS** (if applicable) — sample-specific styles, prefixed with the package namespace (e.g., `oth-sample-`).
 
 ### Scope
