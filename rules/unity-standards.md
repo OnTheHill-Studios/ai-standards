@@ -65,6 +65,114 @@ Runtime/Scripts/
   Systems/        ← SystemBase implementations
 ```
 
+### Parallelization
+
+Before implementing any ECS system, explicitly ask: **can this work be parallelized?**
+
+In most cases it can. The decision tree:
+
+1. **Does the job read/write only per-entity component data with no shared state?** → Use `IJobEntity`, schedule with `Dependency = query.Schedule(job, Dependency)` or `ScheduleParallel` where writes allow it.
+2. **Does it need to write to a shared collection (e.g., a `NativeList`)?** → Use `IJobEntity` with a `[NativeDisableParallelForRestriction]` container, or split into a parallel gather + single-threaded reduction.
+3. **Does it require structural changes (add/remove components, instantiate, destroy)?** → Use an `EntityCommandBuffer` captured from `SystemAPI.GetSingleton<EndSimulationEntityCommandBufferSystem.Singleton>()`, schedule in parallel, then play back on the main thread.
+4. **Is the work genuinely single-threaded by design (e.g., singleton writes, ordered output)?** → Use `ISystem.OnUpdate` on the main thread and document why parallelization was ruled out.
+
+Default to parallel. Choosing single-threaded scheduling requires a written justification comment at the call site.
+
+---
+
+## UI Toolkit (USS) Styling
+
+When styling UI Toolkit elements, **never override Unity's built-in USS class names in code or in your own USS files**. Doing so silently clobbers Unity's defaults for every element of that type.
+
+Instead:
+
+1. **Create a new USS class** with a package-scoped name (e.g., `.oth-my-button`).
+2. **Apply it to the element** via `element.AddToClassList("oth-my-button")` in C#, or via the `class` attribute in UXML.
+3. Let the cascade do the work — your class overrides only what it declares, and Unity's defaults remain intact for everything else.
+
+```uss
+/* Correct — scoped class that layers on top of Unity defaults */
+.oth-primary-button {
+    background-color: #2A6496;
+    color: white;
+}
+
+/* WRONG — overrides Unity's built-in style for ALL buttons */
+.unity-button {
+    background-color: #2A6496;
+}
+```
+
+```csharp
+// Correct
+button.AddToClassList("oth-primary-button");
+
+// WRONG — inline style overrides applied in code bypass the USS pipeline
+button.style.backgroundColor = new Color(0.16f, 0.39f, 0.59f);
+```
+
+Apply inline `style.*` properties only for values that are genuinely dynamic at runtime (e.g., a width driven by a live data value). All static appearance must live in USS.
+
+### OTH Brand Colors
+
+**Before writing any USS that includes color values, fetch the authoritative palette:**
+
+```
+https://raw.githubusercontent.com/OnTheHill-Studios/brand-assets/master/Color%20Pallette/OnTheHill%20Color%20Pallette.colors
+```
+
+The file is public and contains Unity's `ColorPresetLibrary` format (linear 0–1 floats). Parse the `m_Color` entries and convert to hex before use. The current palette for quick reference — but always verify against the live file, as it is the single source of truth:
+
+| Swatch | Hex | Role (approximate) |
+|--------|-----|--------------------|
+| Gold | `#BAA565` | Primary accent |
+| Sage | `#7C8E7A` | Secondary accent |
+| Light Gray | `#E9E9E9` | Background / surface |
+| Near Black | `#232323` | Text / dark surface |
+| Dark Brown | `#513C2C` | Warm neutral |
+| Deep Red | `#7F1510` | Alert / emphasis |
+| Slate Blue | `#465572` | Cool neutral |
+
+Only use colors from this palette in OTH USS files. Do not introduce arbitrary color values.
+
+---
+
+## Samples (Unity Packages)
+
+When a new feature is added to a Unity Package, create a sample that demonstrates it.
+
+### Folder Name: `Samples/` vs `Samples~/`
+
+The samples folder has two names depending on context:
+
+| Context | Folder name | Why |
+|---------|-------------|-----|
+| Local development (package lives in `MyProject/Packages/`) | `Samples/` | Unity ignores tilde-prefixed folders when the package is on disk locally, so the folder must be visible for the editor to compile and iterate on it |
+| Distributed package (via Package Manager) | `Samples~/` | The tilde hides the folder from Unity's compiler until the user explicitly imports a sample |
+
+**The `package.json` entry always references `Samples~/`** — that is the path Unity Package Manager expects. CI/CD handles renaming `Samples/` → `Samples~/` at build time before publishing. Never commit `Samples~/` to the repository; always commit `Samples/`.
+
+### Structure
+
+```
+Samples/                    ← committed name (CI renames to Samples~/ on publish)
+  <FeatureName>/
+    README.md               ← walkthrough for setting up the sample scene manually
+    <Scene>.uxml            ← UI layout (if UI is involved)
+    <Scene>.uss             ← styles for the sample UI
+    <Scripts>/              ← any MonoBehaviours or helper scripts for the sample
+```
+
+### What a Sample Must Include
+
+- **README.md** — step-by-step instructions a developer follows to construct the sample scene from scratch in the Unity Editor. It should explain what they are building, why each step matters, and what they should observe when it runs correctly.
+- **UXML** (if applicable) — the UI layout for the sample, using only scoped USS classes (see USS rules above).
+- **USS** (if applicable) — sample-specific styles, prefixed with the package namespace (e.g., `oth-sample-`).
+
+### Scope
+
+Write exactly one sample per logical feature introduced by a spec. Do not bundle unrelated features into a single sample. Samples are documentation — clarity over completeness.
+
 ---
 
 ## Testing
