@@ -40,17 +40,21 @@ ai-specs/
 
 ## For Any Implementing AI — Start Here
 
-**Before writing a single line of code:**
+**Before writing a single line of code, read all of the following:**
+
+| File | What It Covers |
+|------|----------------|
+| `ai-specs/standards/rules/brand-standards.md` | OTH color palette — read before writing any UI or visual output |
+| `ai-specs/standards/rules/coding-standards.md` | C# naming, XML docs, formatting, test patterns |
+| `ai-specs/standards/rules/unity-standards.md` | Unity/ECS conventions, asset safety, test coverage |
+| `ai-specs/standards/rules/excluded-paths.md` | Directories that must never be touched |
+| `ai-specs/standards/rules/spec-workflow.md` | How to find, implement, and close out a spec |
+
+Then:
 
 1. Read `ai-specs/index.md` — find the earliest spec with status `Ready`
 2. Read that spec file in full
 3. Read all files listed in the spec's `## Context` section
-4. Read the project coding standards:
-   - `.roo/rules-code/01-general.md` — C# naming, documentation, formatting, and test conventions
-   - `.roo/rules-code/03-unity.md` — Unity/ECS rules, asset safety rules
-   - `.roo/rules-code/05-ai-specs.md` — how to complete and close out a spec
-
-> Note: The `.roo/rules-code/` files are the canonical coding standards for this project. They are named after Roo Code's convention but are plain markdown and apply to **all** implementing agents. If your tool has a different config format (e.g. `CLAUDE.md`, `.cursorrules`), those files point here.
 
 **After implementing:**
 

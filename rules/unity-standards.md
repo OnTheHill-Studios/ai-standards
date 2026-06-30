@@ -167,25 +167,12 @@ Apply inline `style.*` properties only for values that are genuinely dynamic at 
 
 ### OTH Brand Colors
 
-**Before writing any USS that includes color values, fetch the authoritative palette:**
+See `brand-standards.md` for the full palette and JSON source URL. Use hex values from `palette.json` directly in USS files.
 
+For the Unity Editor color picker, a `.colors` preset file is also available in the same repo:
 ```
 https://raw.githubusercontent.com/OnTheHill-Studios/brand-assets/master/Color%20Pallette/OnTheHill%20Color%20Pallette.colors
 ```
-
-The file is public and contains Unity's `ColorPresetLibrary` format (linear 0–1 floats). Parse the `m_Color` entries and convert to hex before use. The current palette for quick reference — but always verify against the live file, as it is the single source of truth:
-
-| Swatch | Hex | Role (approximate) |
-|--------|-----|--------------------|
-| Gold | `#BAA565` | Primary accent |
-| Sage | `#7C8E7A` | Secondary accent |
-| Light Gray | `#E9E9E9` | Background / surface |
-| Near Black | `#232323` | Text / dark surface |
-| Dark Brown | `#513C2C` | Warm neutral |
-| Deep Red | `#7F1510` | Alert / emphasis |
-| Slate Blue | `#465572` | Cool neutral |
-
-Only use colors from this palette in OTH USS files. Do not introduce arbitrary color values.
 
 ---
 
