@@ -90,16 +90,35 @@ public partial struct MyJob : IJobEntity
 [BurstCompile]
 public partial struct MySystem : ISystem
 {
+    private ComponentLookup<MyComponent> _myLookup;
+
+    [BurstCompile]
+    public void OnCreate(ref SystemState state)
+    {
+        _myLookup = state.GetComponentLookup<MyComponent>(isReadOnly: true);
+    }
+
     [BurstCompile]
     public void OnUpdate(ref SystemState state)
     {
+        _myLookup.Update(ref state);
         state.Dependency = new MyJob
         {
-            MyLookup = state.GetComponentLookup<MyComponent>(isReadOnly: true)
+            MyLookup = _myLookup
         }.ScheduleParallel(state.Dependency);
     }
 }
 ```
+
+### ComponentLookup Caching Rule
+
+**Never call `state.GetComponentLookup<T>()` inside `OnUpdate`.** This reconstructs the lookup's type-index header every frame. Instead:
+
+1. Declare the lookup as a **field** on the system struct.
+2. Call `state.GetComponentLookup<T>()` once in `OnCreate` to initialize it.
+3. Call `_myLookup.Update(ref state)` at the top of `OnUpdate` to refresh its chunk pointers (chunks can move between frames).
+
+`ISystem` fields persist between `OnUpdate` calls because the world stores the struct by value — this is what makes caching possible, and why `ISystem` is preferred over `SystemBase` for performance-critical systems.
 
 ---
 
