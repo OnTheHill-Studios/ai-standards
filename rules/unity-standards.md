@@ -65,18 +65,70 @@ Runtime/Scripts/
   Systems/        ← SystemBase implementations
 ```
 
+### System Implementation — Always Use IJobEntity
+
+**Never use `Entities.ForEach`.** It is deprecated, does not support all component types (e.g. `LocalToWorld` cannot be passed as a lambda parameter), and cannot be Burst-compiled reliably.
+
+Instead, define a `[BurstCompile] partial struct MyJob : IJobEntity` at the **namespace level** (not nested inside the system class — source generators do not support nested `IJobEntity`). Schedule it from `SystemBase.OnUpdate`:
+
+```csharp
+[BurstCompile]
+public partial struct MyJob : IJobEntity
+{
+    [ReadOnly] public ComponentLookup<MyComponent> MyLookup;
+
+    public void Execute(ref MyStateComponent state, in LocalToWorld ltw)
+    {
+        // job body
+    }
+}
+
+public partial class MySystem : SystemBase
+{
+    protected override void OnUpdate()
+    {
+        new MyJob { MyLookup = GetComponentLookup<MyComponent>(isReadOnly: true) }
+            .ScheduleParallel();
+    }
+}
+```
+
 ### Parallelization
 
 Before implementing any ECS system, explicitly ask: **can this work be parallelized?**
 
 In most cases it can. The decision tree:
 
-1. **Does the job read/write only per-entity component data with no shared state?** → Use `IJobEntity`, schedule with `Dependency = query.Schedule(job, Dependency)` or `ScheduleParallel` where writes allow it.
+1. **Does the job read/write only per-entity component data with no shared state?** → Use `IJobEntity`, schedule with `.ScheduleParallel()`.
 2. **Does it need to write to a shared collection (e.g., a `NativeList`)?** → Use `IJobEntity` with a `[NativeDisableParallelForRestriction]` container, or split into a parallel gather + single-threaded reduction.
 3. **Does it require structural changes (add/remove components, instantiate, destroy)?** → Use an `EntityCommandBuffer` captured from `SystemAPI.GetSingleton<EndSimulationEntityCommandBufferSystem.Singleton>()`, schedule in parallel, then play back on the main thread.
 4. **Is the work genuinely single-threaded by design (e.g., singleton writes, ordered output)?** → Use `ISystem.OnUpdate` on the main thread and document why parallelization was ruled out.
 
-Default to parallel. Choosing single-threaded scheduling requires a written justification comment at the call site.
+**Scheduling guidance:**
+
+| Situation | Schedule call |
+|-----------|---------------|
+| Writes to per-entity data only (independent entities) | `.ScheduleParallel()` |
+| Writes to shared/singleton state (e.g. a `NativeReference`) | `.Schedule()` |
+| Must read job results immediately on the main thread the same frame | `.Run()` |
+| Fewer than ~10 entities doing trivial work | `SystemAPI.Query<>` loop on main thread |
+
+Default to `.ScheduleParallel()`. Dropping to `.Schedule()` or `.Run()` requires a written justification comment at the call site.
+
+### Assembly References for ECS
+
+`LocalToWorld` and all transform components live in the `Unity.Transforms` assembly, which is **separate** from `Unity.Entities`. Always include both in `.asmdef` files that use transform data:
+
+```json
+"references": [
+  "Unity.Entities",
+  "Unity.Entities.Hybrid",
+  "Unity.Transforms",
+  "Unity.Burst",
+  "Unity.Collections",
+  "Unity.Mathematics"
+]
+```
 
 ---
 
