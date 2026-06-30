@@ -14,6 +14,36 @@ These standards apply to all C# in this package, regardless of which AI agent is
 | Method parameters, local variables | `camelCase` | `float deltaTime` |
 | **snake_case** | **PROHIBITED** | Never use for any C# identifier |
 
+### Acronyms and Abbreviations
+
+**Acronyms are prohibited** in identifier names. They require the reader to have contextual knowledge that is not present in the identifier itself — forcing them to read XML comments or surrounding code to understand what the variable means. Write the full word.
+
+```csharp
+// Bad — acronym
+float HP;
+float3 NPC;
+int DMG;
+
+// Good — full words
+float HitPoints;
+float3 NonPlayerCharacter;
+int Damage;
+```
+
+**Abbreviations are strongly discouraged** but tolerated when the full name would be unreasonably long and the abbreviation is unambiguous in context. When an abbreviation is used, document the full meaning in the `<summary>` XML comment.
+
+```csharp
+// Tolerated only when the full name is excessive and meaning is clear from context
+float Vel;   // tolerable if documented
+float3 Dir;  // tolerable if documented
+
+// Always preferred
+float Velocity;
+float3 Direction;
+```
+
+When in doubt, spell it out.
+
 ---
 
 ## XML Documentation
@@ -76,6 +106,106 @@ public void OnUpdate()
     }
 }
 ```
+
+---
+
+## Performance — Math Optimizations
+
+Prefer cheaper equivalent operations whenever the full-precision result is not required. These apply in any hot path — ECS jobs, Burst-compiled code, or tight loops.
+
+### Avoid Square Root for Comparisons
+
+`math.distance()` and `math.length()` both call `sqrt` internally. When you only need to compare the result against a threshold, use the squared variants and square the threshold instead.
+
+```csharp
+// Bad — computes sqrt unnecessarily
+if (math.distance(a, b) < radius) { ... }
+
+// Good — no sqrt
+if (math.distancesq(a, b) < radius * radius) { ... }
+
+// Same rule applies to length
+if (math.lengthsq(v) < minSpeed * minSpeed) { ... }
+```
+
+### Replace Division with Reciprocal Multiplication
+
+Division is significantly more expensive than multiplication. When dividing by the same value more than once, or when dividing inside a loop, compute the reciprocal once and multiply.
+
+```csharp
+// Bad
+float a = x / divisor;
+float b = y / divisor;
+
+// Good
+float inv = math.rcp(divisor); // or 1f / divisor
+float a = x * inv;
+float b = y * inv;
+```
+
+### Use `x * x` Instead of `math.pow(x, 2)`
+
+`math.pow` is a general-purpose function with significant overhead for the common case of squaring. Prefer explicit multiplication.
+
+```csharp
+// Bad
+float sq = math.pow(value, 2f);
+
+// Good
+float sq = value * value;
+```
+
+### Use `math.mad()` for Multiply-Add
+
+`math.mad(a, b, c)` computes `a * b + c`. On hardware that supports FMA (fused multiply-add — which is effectively all modern targets), this executes as a single instruction with one rounding step instead of two, giving both a throughput and precision benefit.
+
+```csharp
+// position += velocity * deltaTime
+float3 newPos = math.mad(velocity, deltaTime, position);
+```
+
+Most useful in tight numerical loops — physics integration, interpolation, accumulated sums.
+
+### Branchless Selection with `math.select()`
+
+Branches in Burst-compiled jobs inhibit SIMD vectorization. Replace simple conditional assignments with `math.select()`, which compiles to a conditional move instruction (no branch, no pipeline stall).
+
+```csharp
+// math.select(falseValue, trueValue, condition)
+// Note: argument order is the reverse of a ternary — false comes first.
+
+// Bad — branch in hot path
+float result = condition ? a : b;
+
+// Good — branchless
+float result = math.select(b, a, condition);
+```
+
+`math.select` also works on `float3`, `bool3`, etc., selecting per-component — particularly useful when processing multiple entities in a single job.
+
+### Avoid Redundant Normalization
+
+`math.normalize()` includes a `sqrt` and a division. Cache the normalized form if it is reused, and skip normalization entirely when you already know the vector is unit-length.
+
+```csharp
+// Bad — normalizes twice
+float3 dir1 = math.normalize(v);
+float3 dir2 = math.normalize(v);
+
+// Good — normalize once
+float3 dir = math.normalize(v);
+```
+
+### Bitwise Tricks for Powers of Two
+
+For integer power-of-two operations, bitwise equivalents are faster than arithmetic operators and are Burst-friendly.
+
+| Operation | Arithmetic | Bitwise equivalent |
+|-----------|------------|--------------------|
+| Divide by 2ⁿ | `x / (1 << n)` | `x >> n` |
+| Modulo by 2ⁿ | `x % (1 << n)` | `x & ((1 << n) - 1)` |
+| Multiply by 2ⁿ | `x * (1 << n)` | `x << n` |
+| Check even | `x % 2 == 0` | `(x & 1) == 0` |
 
 ---
 
