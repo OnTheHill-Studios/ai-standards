@@ -47,6 +47,7 @@ ai-specs/
 | `ai-specs/standards/rules/brand-standards.md` | OTH color palette — read before writing any UI or visual output |
 | `ai-specs/standards/rules/coding-standards.md` | C# naming, XML docs, formatting, test patterns |
 | `ai-specs/standards/rules/unity-standards.md` | General Unity rules, asset safety, brand colors, samples, testing |
+| `ai-specs/standards/rules/unity-package-standards.md` | UPM package layout, assembly separation, system groups, dependency pinning, semver |
 | `ai-specs/standards/rules/unity-ecs-standards.md` | Unity ECS conventions: ISystem, IJobEntity, singletons, parallelization |
 | `ai-specs/standards/rules/unity-ui-toolkit-standards.md` | UI Toolkit (USS/UXML) styling rules |
 | `ai-specs/standards/rules/excluded-paths.md` | Directories that must never be touched |

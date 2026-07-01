@@ -1,6 +1,6 @@
 # Unity ECS Standards
 
-These standards apply to all Unity ECS code in this package. For general Unity rules, asset safety, and package structure, see `unity-standards.md`.
+These standards apply to all Unity ECS code in this package. For general Unity rules and asset safety, see `unity-standards.md`. For the full package layout and assembly separation, see `unity-package-standards.md`.
 
 ---
 
@@ -9,8 +9,9 @@ These standards apply to all Unity ECS code in this package. For general Unity r
 ```
 Runtime/Scripts/
   Components/     ← IComponentData structs
-  Authoring/      ← MonoBehaviour + Baker pairs (one file per component)
   Systems/        ← ISystem implementations
+  Jobs/           ← IJobEntity / IJob structs
+Authoring/Scripts/ ← MonoBehaviour + Baker pairs (one file per component; separate asmdef — see unity-package-standards.md)
 ```
 
 ---

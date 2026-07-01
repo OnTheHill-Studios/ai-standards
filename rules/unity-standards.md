@@ -2,7 +2,7 @@
 
 These standards apply to all Unity-related code in this package, regardless of which AI agent is implementing.
 
-For ECS-specific conventions, see `unity-ecs-standards.md`. For UI Toolkit styling rules, see `unity-ui-toolkit-standards.md`.
+For ECS-specific conventions, see `unity-ecs-standards.md`. For UI Toolkit styling rules, see `unity-ui-toolkit-standards.md`. For UPM package layout, assemblies, and versioning, see `unity-package-standards.md`.
 
 ---
 
