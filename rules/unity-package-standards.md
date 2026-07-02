@@ -15,7 +15,7 @@ com.othstudios.<featurename>/
 ├── README.md
 ├── LICENSE.md
 ├── Runtime/
-│   ├── OnTheHillStudios.<FeatureName>.Runtime.asmdef
+│   ├── OnTheHill.<FeatureName>.Runtime.asmdef
 │   └── Scripts/
 │       ├── Components/          ← IComponentData structs (public API surface)
 │       │   └── Buffers/         ← IBufferElementData, if any
@@ -27,26 +27,33 @@ com.othstudios.<featurename>/
 │       ├── Aspects/
 │       └── Utilities/
 ├── Authoring/
-│   ├── OnTheHillStudios.<FeatureName>.Authoring.asmdef
+│   ├── OnTheHill.<FeatureName>.Authoring.asmdef
 │   └── Scripts/                 ← MonoBehaviour + Baker pairs
 ├── Editor/
-│   ├── OnTheHillStudios.<FeatureName>.Editor.asmdef
+│   ├── OnTheHill.<FeatureName>.Editor.asmdef
 │   └── Scripts/
 ├── Tests/
 │   ├── EditMode/
-│   │   └── OnTheHillStudios.<FeatureName>.Tests.EditMode.asmdef
+│   │   └── OnTheHill.<FeatureName>.Tests.EditMode.asmdef
 │   └── PlayMode/
-│       └── OnTheHillStudios.<FeatureName>.Tests.PlayMode.asmdef
+│       └── OnTheHill.<FeatureName>.Tests.PlayMode.asmdef
 ├── Samples/                     ← CI renames to Samples~/ on publish (see unity-standards.md)
 │   └── <FeatureName>/
 └── Documentation~/
     └── index.md
 ```
 
-**Naming conventions** (established across all existing OTH packages — do not introduce alternatives):
+**Naming conventions** — one root token per layer, no alternatives:
 
-- Package ID: `com.othstudios.<featurename>` (e.g. `com.othstudios.ecs.utilities`)
-- Assembly/asmdef: `OnTheHillStudios.<FeatureName>.<Suffix>` where suffix is `Runtime`, `Authoring`, `Editor`, `Tests.EditMode`, or `Tests.PlayMode` (e.g. `OnTheHillStudios.ECS.Utilities.Runtime`)
+| Layer | Pattern | Example |
+|-------|---------|---------|
+| Package ID / repo name | `com.othstudios.<featurename>` | `com.othstudios.ecs.utilities` |
+| Assembly/asmdef | `OnTheHill.<FeatureName>.<Suffix>` | `OnTheHill.ECS.Utilities.Runtime` |
+| Namespace | `OnTheHill.<FeatureName>[.<Sub>]` | `OnTheHill.ECS.Utilities.Systems` |
+
+Asmdef suffixes are `Runtime`, `Authoring`, `Editor`, `Tests.EditMode`, or `Tests.PlayMode`.
+
+`OnTheHill` is the single root for all code identifiers (asmdefs and namespaces). Package IDs and repo names retain the legacy `com.othstudios.*` root — renaming them would break consumer manifests and CI/CD git URLs, so they are deliberately grandfathered. Do not use `OTHStudios` or `OnTheHillStudios` in new code; when touching a legacy file, migrate its identifiers to `OnTheHill` opportunistically. Encountering legacy roots in not-yet-touched packages is expected.
 
 If a single package grows to contain multiple sub-features, switch to feature folders (`Runtime/Scripts/Pathfinding/`, `Runtime/Scripts/Steering/`) with the type folders nested inside. Never accumulate dozens of unrelated systems in one flat `Systems/` folder.
 
@@ -58,16 +65,50 @@ Four assemblies per package, with one-way dependency direction:
 
 | Assembly | Contains | May reference |
 |----------|----------|---------------|
-| `OnTheHillStudios.<FeatureName>.Runtime` | `IComponentData`, `ISystem`, jobs, aspects — no MonoBehaviours | Unity.Entities, Burst, Collections, Mathematics, Transforms |
-| `OnTheHillStudios.<FeatureName>.Authoring` | MonoBehaviour + Baker pairs | Runtime assembly (one-way) |
-| `OnTheHillStudios.<FeatureName>.Editor` | Inspectors, editor tooling | Runtime + Authoring; Editor-only platform |
-| `OnTheHillStudios.<FeatureName>.Tests.*` | Unit tests | Runtime (+ Authoring if needed) |
+| `OnTheHill.<FeatureName>.Runtime` | `IComponentData`, `ISystem`, jobs, aspects — no MonoBehaviours | Unity.Entities, Burst, Collections, Mathematics, Transforms |
+| `OnTheHill.<FeatureName>.Authoring` | MonoBehaviour + Baker pairs | Runtime assembly (one-way) |
+| `OnTheHill.<FeatureName>.Editor` | Inspectors, editor tooling | Runtime + Authoring; Editor-only platform |
+| `OnTheHill.<FeatureName>.Tests.*` | Unit tests | Runtime (+ Authoring if needed) |
 
 **The Authoring assembly is separate from Runtime — this is mandatory.** The Runtime assembly must contain no MonoBehaviours and no avoidable `UnityEngine.Object` references. This keeps bakers out of hot-path code, keeps dependency direction clean, and lets server/headless builds exclude authoring entirely.
 
 ---
 
-## System Group Per Package
+## Namespaces
+
+Namespace root matches the assembly name minus the suffix: assembly `OnTheHill.ECS.Utilities.Runtime` → namespace root `OnTheHill.ECS.Utilities`.
+
+| Types | Namespace |
+|-------|-----------|
+| `IComponentData`, `IBufferElementData`, aspects (public data contract) | `OnTheHill.<FeatureName>` (package root) |
+| Systems, system groups | `OnTheHill.<FeatureName>.Systems` |
+| Jobs | `OnTheHill.<FeatureName>.Jobs` |
+| Utilities | `OnTheHill.<FeatureName>.Utilities` |
+| Authoring MonoBehaviours + Bakers | `OnTheHill.<FeatureName>.Authoring` |
+| Editor tooling | `OnTheHill.<FeatureName>.Editor` |
+| Tests | `OnTheHill.<FeatureName>.Tests` |
+
+Rules:
+
+- **Components live at the package root**, not in a `.Data` or `.Components` sub-namespace. Components are the public API; a single `using OnTheHill.<FeatureName>;` gives a consumer the entire data contract without exposing systems or jobs.
+- **Maximum one sub-namespace level below the package root.** Folders nest deeper than namespaces do: `Runtime/Scripts/Systems/Simulation/FooSystem.cs` is still namespace `OnTheHill.<FeatureName>.Systems`, never `.Systems.Simulation`. Deeper nesting adds using-statement churn with no collision benefit inside a single package.
+- **Renaming a namespace on a public component is a breaking change** (same semver rule as renaming the component itself — baked subscene type hashes change). Gate behind a major version bump.
+
+**Why components at the root, but machinery in sub-namespaces:** the namespace is designed around the consumer. Components are the package's public identity — `using OnTheHill.<FeatureName>;` hands a consumer the entire data contract and nothing else. Systems/jobs/utilities behind a segment keeps the root clean and makes coupling to internals a visible opt-in: a `using OnTheHill.<FeatureName>.Systems;` in consumer code is a reviewable signal that they depend on implementation, not just data.
+
+### Worked Example
+
+Package `com.othstudios.ecs.locomotion`:
+
+| File | Namespace |
+|------|-----------|
+| `Runtime/Scripts/Components/MoveSpeed.cs` | `OnTheHill.ECS.Locomotion` |
+| `Runtime/Scripts/Components/Buffers/WaypointBuffer.cs` | `OnTheHill.ECS.Locomotion` (folder depth does not add segments) |
+| `Runtime/Scripts/Systems/LocomotionSystemGroup.cs` | `OnTheHill.ECS.Locomotion.Systems` |
+| `Runtime/Scripts/Systems/Simulation/SteeringSystem.cs` | `OnTheHill.ECS.Locomotion.Systems` (flattened) |
+| `Runtime/Scripts/Jobs/SteeringJob.cs` | `OnTheHill.ECS.Locomotion.Jobs` |
+| `Authoring/Scripts/MoveSpeedAuthoring.cs` | `OnTheHill.ECS.Locomotion.Authoring` |
+| `Tests/EditMode/SteeringSystemTests.cs` | `OnTheHill.ECS.Locomotion.Tests` |
 
 Every package defines exactly one top-level `SystemGroup` (`Runtime/Scripts/Systems/<FeatureName>SystemGroup.cs`). All systems in the package declare `[UpdateInGroup(typeof(<FeatureName>SystemGroup))]` (directly or via nested groups).
 
@@ -86,7 +127,7 @@ Consumers then order the entire package relative to their code with a single att
 ## Tests in Consuming Projects
 
 - Consuming projects must list the package under `"testables"` in their `Packages/manifest.json` or the package's tests will not run. Document this in the package README — CI setups forget it constantly.
-- Add `[assembly: InternalsVisibleTo("OnTheHillStudios.<FeatureName>.Tests.EditMode")]` (and PlayMode as needed) in an `AssemblyInfo.cs` in Runtime so internal systems can be tested without widening the public API.
+- Add `[assembly: InternalsVisibleTo("OnTheHill.<FeatureName>.Tests.EditMode")]` (and PlayMode as needed) in an `AssemblyInfo.cs` in Runtime so internal systems can be tested without widening the public API.
 - Base ECS runtime tests on the `ECSTestsFixture` pattern (clean `World` per test) so systems are tested in isolation without a full subscene bake.
 
 ---
