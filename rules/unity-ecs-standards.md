@@ -24,6 +24,28 @@ Authoring/Scripts/ ← MonoBehaviour + Baker pairs (one file per component; sepa
 
 ---
 
+## Visual Representation — Entity-Native First
+
+An entity that needs to be seen has two possible representations for its visuals. Choosing between them is an architectural decision, not a stylistic one.
+
+**Model 1 — Entity-native (the default).** The visual renders directly from the entity via Entities Graphics (`com.unity.entities.graphics`). Author the GameObject in a SubScene with its `MeshRenderer` + `MeshFilter` alongside its authoring component; baking produces a single entity carrying both its simulation data and its rendering. When the entity moves, the render follows for free — both read the same `LocalToWorld`. One entity, one source of truth, zero synchronization code.
+
+**Model 2 — GameObject bridge (the exception).** A separate managed GameObject stands in for the visual, and a MonoBehaviour or managed system copies the entity's state onto it every frame. This duplicates the object across two representations and pays a per-frame sync cost.
+
+**Rule: use Model 1 whenever the visual can be expressed as an entity. Reach for Model 2 only when the visual is a managed Unity type that cannot yet live on an entity** — `Light`, `ParticleSystem`, `AudioSource`, `WindZone`, `Camera`, and similar `UnityEngine.Object`-derived components with no Burst-compatible ECS equivalent. These are genuine, temporary gaps in DOTS (Unity has attempted native audio, for example, and may close others over time) — not a license to default to GameObjects because they are familiar. The ideal system uses Model 2 nowhere.
+
+When Model 2 is genuinely unavoidable:
+
+- **Call it out explicitly.** Name and document the bridge so it reads as a deliberate exception, e.g. a `RainParticleBridge` class with a `// Model 2 bridge: ParticleSystem is managed and cannot bake onto an entity` comment. A reviewer should never have to guess whether a GameObject-coupled path was intentional.
+- **Isolate the bridge.** Keep the managed sync in one small dedicated class. Do not let `UnityEngine.Object` references leak into simulation systems, jobs, or components.
+- **Bridge outward, never inward.** ECS stays the source of truth; the GameObject is a downstream view. The bridge reads entity state and writes the GameObject — never the reverse. A GameObject transform must not feed back into simulation.
+
+### Bootstrap MonoBehaviours live in the main scene
+
+A MonoBehaviour that reads from or writes to the ECS world — a bootstrap, a UI driver, a debug HUD, a Model 2 bridge — is neither simulation data nor an entity-native visual. It is a bridge to the non-ECS world and must live in the **main scene, never in a SubScene**. SubScene GameObjects are baked into entities at load time and the original MonoBehaviour is discarded; its `Awake`/`Start` never run. Only authored data — entities and their entity-native (Model 1) visuals — belongs in a SubScene.
+
+---
+
 ## ISystem vs SystemBase — Performance Default
 
 Always implement systems as `ISystem` unless there is an explicit reason not to.
