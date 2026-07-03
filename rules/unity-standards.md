@@ -41,6 +41,37 @@ Assume the Unity Editor handles metadata generation and asset database refreshes
 
 ---
 
+## Material Naming
+
+All Unity materials follow prefix-based naming, broad-to-specific, PascalCase tokens separated by underscores. No spaces or special characters.
+
+### Pattern
+
+```
+M_<Category>_<Descriptor>[_<Variant>][_<NN>]
+```
+
+Examples:
+
+```
+M_Env_Rock_Mossy_01
+M_Prop_Crate_Wood
+M_Char_Enemy_Goblin_Skin
+M_UI_Panel_Glass
+```
+
+### Rules
+
+- **Prefix:** `M_` for materials. `MI_` for material variants/instances in a shader-variant workflow.
+- **Category:** broad group first (`Env`, `Prop`, `Char`, `UI`, `FX`) so `M_Env_` finds all environment materials and the Project window sorts logically.
+- **Variant suffixes:** `_Transparent`, `_Emissive`, `_LOD1` etc. for functional variants.
+- **Numbering:** zero-padded (`_01`, `_02`) so variations sort correctly.
+- **Texture pairing:** material names must match their textures — `M_BrickWall` pairs with `T_BrickWall_Albedo`, `T_BrickWall_Normal`, etc.
+
+When touching a legacy material that doesn't follow this convention, propose the compliant name and ask the project owner for approval to rename. Do not rename without that approval (renames risk breaking references — see Asset Safety above).
+
+---
+
 ## Unity Version Reference
 
 Before implementing any Unity API, verify the correct usage for the installed version. Package APIs change between major versions and training data may be stale.
