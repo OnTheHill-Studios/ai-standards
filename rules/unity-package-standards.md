@@ -135,6 +135,7 @@ Consumers then order the entire package relative to their code with a single att
 ## Samples and Documentation
 
 - Follow the `Samples/` → `Samples~/` commit/publish convention in `unity-standards.md`. The `package.json` `samples` entry always references `Samples~/`.
+- Any sample containing scripts needs its own `OnTheHill.<FeatureName>.Samples.<SampleName>` asmdef — under `Packages/`, scripts outside an asmdef are silently skipped by the compiler (see `unity-standards.md`).
 - Put demo subscenes and example authoring setups in `Samples/`, never in `Runtime/` — demo content in a compiled folder breaks consumer builds.
 - `Documentation~/index.md` holds package docs; the tilde keeps it out of consumer compilation.
 

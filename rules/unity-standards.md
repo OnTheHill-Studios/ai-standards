@@ -103,10 +103,22 @@ The samples folder has two names depending on context:
 
 | Context | Folder name | Why |
 |---------|-------------|-----|
-| Local development (package lives in `MyProject/Packages/`) | `Samples/` | Unity ignores tilde-prefixed folders when the package is on disk locally, so the folder must be visible for the editor to compile and iterate on it |
+| Local development (package lives in `MyProject/Packages/`) | `Samples/` | Unity ignores tilde-prefixed folders when the package is on disk locally, so the folder must be visible for the editor to iterate on it |
 | Distributed package (via Package Manager) | `Samples~/` | The tilde hides the folder from Unity's compiler until the user explicitly imports a sample |
 
 **The `package.json` entry always references `Samples~/`** — that is the path Unity Package Manager expects. CI/CD handles renaming `Samples/` → `Samples~/` at build time before publishing. Never commit `Samples~/` to the repository; always commit `Samples/`.
+
+### Samples Need Their Own `.asmdef`
+
+A visible `Samples/` folder is necessary but **not sufficient** for its scripts to compile. Unity only compiles loose scripts (scripts not covered by an asmdef) under `Assets/`. Anywhere under `Packages/`, every script must belong to an assembly definition — scripts in a `Samples/` folder without one are silently skipped by the compiler (the editor logs this quietly rather than erroring).
+
+Every sample containing scripts must therefore have its own asmdef at the sample root:
+
+- Name it `OnTheHill.<FeatureName>.Samples.<SampleName>` (e.g., `OnTheHill.AtmosphereZone.Samples.AtmosphereVisuals`).
+- Reference the package's `Runtime` (and `Authoring`, if needed) asmdefs.
+- Do not add it to the package's public API surface — samples reference the package, never the reverse.
+
+Script-free samples (scenes, prefabs, UXML/USS only) do not need an asmdef.
 
 ### Structure
 
@@ -114,6 +126,7 @@ The samples folder has two names depending on context:
 Samples/                    ← committed name (CI renames to Samples~/ on publish)
   <FeatureName>/
     README.md               ← walkthrough for setting up the sample scene manually
+    OnTheHill.<Package>.Samples.<FeatureName>.asmdef  ← required if the sample has scripts
     <Scene>.uxml            ← UI layout (if UI is involved)
     <Scene>.uss             ← styles for the sample UI
     <Scripts>/              ← any MonoBehaviours or helper scripts for the sample
