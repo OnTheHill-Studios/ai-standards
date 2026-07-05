@@ -24,6 +24,50 @@ Authoring/Scripts/ ← MonoBehaviour + Baker pairs (one file per component; sepa
 
 ---
 
+## XML Documentation
+
+Builds on the base rules in `coding-standards.md`. This section covers documentation conventions specific to ECS.
+
+### Burst Compilation Status
+
+Do not mention Burst compilation in `<summary>`. `<summary>` describes behavior; Burst status is a compilation detail, not part of what the member does, and it duplicates the `[BurstCompile]` attribute that already declares it in code.
+
+For any method, job, or system eligible for Burst compilation (`IJobEntity.Execute`, `ISystem.OnCreate`/`OnUpdate`/`OnDestroy`, or any other `[BurstCompile]`-attributed member), state its status as the **last line of `<remarks>`**, in this exact form:
+
+| Status | Line |
+|--------|------|
+| Compiled | `Burst: compiled.` |
+| Not compiled | `Burst: not compiled — <reason>.` |
+
+A one-line trailing note keeps it out of the summary, keeps it next to the "why" (`<remarks>`), and keeps it grep-able (`Burst:`) across the codebase.
+
+```csharp
+/// <summary>
+/// Computes photosynthetic efficiency using a Gaussian response curve.
+/// </summary>
+/// <remarks>
+/// Models the plant's diminishing return as light deviates from its optimum.
+///
+/// Burst: compiled.
+/// </remarks>
+[BurstCompile]
+public static float ComputeEfficiency(float sunlightHours, float idealHours, float stabilityRange) { ... }
+```
+
+```csharp
+/// <summary>
+/// Syncs the entity's transform onto the bridged ParticleSystem GameObject.
+/// </summary>
+/// <remarks>
+/// Model 2 bridge: ParticleSystem is managed and cannot bake onto an entity.
+///
+/// Burst: not compiled — touches a managed UnityEngine.Object reference.
+/// </remarks>
+public void Sync() { ... }
+```
+
+---
+
 ## Visual Representation — Entity-Native First
 
 An entity that needs to be seen has two possible representations for its visuals. Choosing between them is an architectural decision, not a stylistic one.

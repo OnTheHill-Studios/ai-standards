@@ -90,6 +90,8 @@ public static float ComputeEfficiency(float sunlightHours, float idealHours, flo
 
 **Prohibited:** Do not use `//` double-slash comments for public-facing documentation. Use `///` only.
 
+This file covers only general-purpose XML doc conventions. Before writing documentation comments, also check any other currently relevant standards/rules files for more nuanced XML documentation guidance specific to that domain.
+
 ---
 
 ## Formatting
