@@ -62,3 +62,76 @@ Apply the custom parent class in UXML:
 ```xml
 <ui:Slider class="oth-slider" ... />
 ```
+
+---
+
+## Tooltips
+
+Unity's built-in `tooltip` property on `VisualElement` (set via the `tooltip` UXML attribute or `element.tooltip = "..."` in C#) only renders through the Editor's own tooltip system. **It does nothing in Play Mode or in a standalone Player build.** The recurring mistake is populating `tooltip` on every element and assuming the UI will show it — at runtime nothing appears, because Unity ships no runtime tooltip renderer.
+
+Setting the `tooltip` attribute is necessary but not sufficient. Every UI Toolkit document that surfaces tooltips to the player must also include a **Tooltip Renderer**: one component, owned by the UI root, that listens for pointer events across the whole hierarchy and is actually responsible for drawing and positioning the tooltip.
+
+### Requirements
+
+- One Tooltip Renderer per `UIDocument` root — do not add per-element or per-screen listeners.
+- Register `PointerEnterEvent` / `PointerLeaveEvent` with `TrickleDown.TrickleDown` on the root `VisualElement`, so any descendant with a non-empty `tooltip` string is covered without per-element wiring.
+- Keep using the `tooltip` attribute/property as the content source — just don't rely on it to render anything.
+- Show after a short delay (~400–600ms) rather than instantly, and hide immediately on pointer-leave or click.
+- Position the tooltip near the pointer/element and clamp it inside the panel bounds so it never clips off-screen.
+- The rendered tooltip element must use a scoped USS class (e.g. `.oth-tooltip`), per the USS Styling rules above — never an inline-only style block.
+
+### Minimal shape
+
+```csharp
+// One instance per UIDocument root, e.g. attached alongside the root UIDocument.
+public class OthTooltipRenderer : MonoBehaviour
+{
+    [SerializeField] private UIDocument _document;
+    private VisualElement _tooltip;
+
+    private void OnEnable()
+    {
+        var root = _document.rootVisualElement;
+        _tooltip = new Label { name = "oth-tooltip" };
+        _tooltip.AddToClassList("oth-tooltip");
+        _tooltip.style.display = DisplayStyle.None;
+        root.Add(_tooltip);
+
+        root.RegisterCallback<PointerEnterEvent>(OnPointerEnter, TrickleDown.TrickleDown);
+        root.RegisterCallback<PointerLeaveEvent>(OnPointerLeave, TrickleDown.TrickleDown);
+    }
+
+    // OnPointerEnter: walk e.target as a VisualElement, read its .tooltip, schedule show.
+    // OnPointerLeave: cancel any scheduled show, hide _tooltip.
+}
+```
+
+Shipping a feature with tooltip text authored but no renderer wired up is treated as an incomplete implementation, not a polish item.
+
+---
+
+## Font Size Standards
+
+Small font sizes are a recurring problem: text that looks fine at design time is unreadable at typical play distance, even with the game window maximized. These minimums apply to all runtime UI Toolkit text (`Label`, `Button`, `TextField`, etc.), measured at a **1080p reference resolution**.
+
+### Minimum sizes by role
+
+| UI Role | Minimum (1080p) | Recommended (1080p) |
+|---|---|---|
+| Body text, menu items, list rows | 18px | 20–22px |
+| Buttons / interactive labels | 18px | 20px |
+| Tooltips | 18px | 18–20px |
+| Dialog, confirmation, error text | 20px | 22px |
+| HUD primary readouts (health, ammo, timers) | 22px | 26px |
+| Section headers / titles | 26px | 32px |
+| Captions / secondary metadata (timestamps, hints) | 16px | 18px |
+
+**16px is the absolute floor.** No runtime-facing text may go below it, regardless of role. If a design calls for smaller, enlarge the container instead of shrinking the text.
+
+These figures follow Microsoft's Xbox Accessibility Guidelines (XAG 101), which set 18px as the PC/VR minimum body-text size at 1080p (36px at 4K) and 26px as the console minimum, plus the Game Accessibility Guidelines' recommendation to treat 28px as the target for 10-foot/TV-viewed UI. OTH packages are primarily desktop/PC-targeted, so 18px is the working floor here; any screen intended for couch/TV play should use the console figures instead.
+
+### Scaling
+
+- Author every font size in USS (or a shared USS custom property) — never as a hardcoded `style.fontSize` literal in C#, per the USS Styling rules above. This is what makes a future global text-scale setting possible without touching every screen.
+- Text must be able to scale up to 200% of its minimum without breaking layout (no clipped or overlapping text). Prefer flexible containers over fixed-height text fields so scaled text can grow.
+- Verify readability at actual play distance and at 1080p, not just in the Editor's Game view, which usually renders larger than a player's real screen.
