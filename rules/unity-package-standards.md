@@ -139,6 +139,16 @@ Consumers then order the entire package relative to their code with a single att
 - Put demo subscenes and example authoring setups in `Samples/`, never in `Runtime/` — demo content in a compiled folder breaks consumer builds.
 - `Documentation~/index.md` holds package docs; the tilde keeps it out of consumer compilation.
 
+### Documenting Example Entities
+
+`Documentation~/index.md` is the single place that documents what a typical entity in this package should look like — which components it carries and why, at a conceptual level (component name + one line on its purpose). Do not enumerate authored values or walk through setup step-by-step there; that duplicates the sample and will drift from it.
+
+`Samples/<FeatureName>/` is the concrete, executable, always-current example. Documentation~ must explicitly defer to it — e.g. "See `Samples/<FeatureName>/` for a working example. If this document and the sample disagree, the sample is correct." — so the two never need to be kept in sync by hand.
+
+Do not create a second README in `Runtime/Scripts/`, `Authoring/Scripts/`, or a sample folder to describe "the" example entity. Package Manager surfaces `Documentation~/index.md` directly via "View documentation" — a second copy elsewhere fragments the single source of truth and won't be found the same way. A sample's own README, if it has one, may explain what that specific sample demonstrates, but is not a substitute for the package-level conceptual doc in Documentation~.
+
+`EntityArchetype` declarations do not satisfy this need and are not a substitute for it: an archetype documents component *types* only, not rationale or values, and most authored entities (Baker-produced, via SubScene) never construct one at all.
+
 ---
 
 ## Dependency Pinning (CI/CD)
