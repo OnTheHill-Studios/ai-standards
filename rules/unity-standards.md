@@ -93,7 +93,7 @@ https://raw.githubusercontent.com/OnTheHill-Studios/brand-assets/master/Color%20
 
 ---
 
-## Samples (Unity Packages)
+## Samples & Documentation (Unity Packages)
 
 When a new feature is added to a Unity Package, create a sample that demonstrates it.
 
@@ -107,6 +107,17 @@ The samples folder has two names depending on context:
 | Distributed package (via Package Manager) | `Samples~/` | The tilde hides the folder from Unity's compiler until the user explicitly imports a sample |
 
 **The `package.json` entry always references `Samples~/`** — that is the path Unity Package Manager expects. CI/CD handles renaming `Samples/` → `Samples~/` at build time before publishing. Never commit `Samples~/` to the repository; always commit `Samples/`.
+
+### Folder Name: `Documentation/` vs `Documentation~/`
+
+**Same convention, same reason.** `Documentation/` is not just a naming choice — it follows the identical tilde rule as `Samples/`, for the identical reason:
+
+| Context | Folder name | Why |
+|---------|-------------|-----|
+| Local development (package lives in `MyProject/Packages/`) | `Documentation/` | Tilde-prefixed folders are invisible on disk locally, so the folder must be visible for the editor and authors to edit it |
+| Distributed package (via Package Manager) | `Documentation~/` | The tilde hides the folder from Unity's compiler and keeps it out of the consumer's asset database, while Package Manager's "View documentation" button still finds `Documentation~/index.md` by convention |
+
+**Always commit `Documentation/` (no tilde); never commit `Documentation~/`.** CI/CD renames `Documentation/` → `Documentation~/` at build time before publishing, the same step that renames `Samples/` → `Samples~/`. Unlike samples, there is no `package.json` entry to update — Package Manager finds `Documentation~/index.md` by convention alone. Do not commit a folder already named `Documentation~/`; it will be treated as already-published and the CI rename step will not run against it.
 
 ### Samples Need Their Own `.asmdef`
 

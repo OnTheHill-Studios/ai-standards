@@ -39,7 +39,7 @@ com.othstudios.<featurename>/
 │       └── OnTheHill.<FeatureName>.Tests.PlayMode.asmdef
 ├── Samples/                     ← CI renames to Samples~/ on publish (see unity-standards.md)
 │   └── <FeatureName>/
-└── Documentation~/
+└── Documentation/                ← CI renames to Documentation~/ on publish (see unity-standards.md)
     └── index.md
 ```
 
@@ -137,15 +137,15 @@ Consumers then order the entire package relative to their code with a single att
 - Follow the `Samples/` → `Samples~/` commit/publish convention in `unity-standards.md`. The `package.json` `samples` entry always references `Samples~/`.
 - Any sample containing scripts needs its own `OnTheHill.<FeatureName>.Samples.<SampleName>` asmdef — under `Packages/`, scripts outside an asmdef are silently skipped by the compiler (see `unity-standards.md`).
 - Put demo subscenes and example authoring setups in `Samples/`, never in `Runtime/` — demo content in a compiled folder breaks consumer builds.
-- `Documentation~/index.md` holds package docs; the tilde keeps it out of consumer compilation.
+- **`Documentation/` follows the identical `Samples/` → `Samples~/` convention** (see `unity-standards.md`): commit `Documentation/` (no tilde), and CI/CD renames it to `Documentation~/` on publish. Never commit a folder already named `Documentation~/`. The tilde is what keeps the published folder out of consumer compilation and out of the local Asset Database while the package is being developed.
 
 ### Documenting Example Entities
 
-`Documentation~/index.md` is the single place that documents what a typical entity in this package should look like — which components it carries and why, at a conceptual level (component name + one line on its purpose). Do not enumerate authored values or walk through setup step-by-step there; that duplicates the sample and will drift from it.
+`Documentation/index.md` (published as `Documentation~/index.md`) is the single place that documents what a typical entity in this package should look like — which components it carries and why, at a conceptual level (component name + one line on its purpose). Do not enumerate authored values or walk through setup step-by-step there; that duplicates the sample and will drift from it.
 
-`Samples/<FeatureName>/` is the concrete, executable, always-current example. Documentation~ must explicitly defer to it — e.g. "See `Samples/<FeatureName>/` for a working example. If this document and the sample disagree, the sample is correct." — so the two never need to be kept in sync by hand.
+`Samples/<FeatureName>/` is the concrete, executable, always-current example. The documentation must explicitly defer to it — e.g. "See `Samples/<FeatureName>/` for a working example. If this document and the sample disagree, the sample is correct." — so the two never need to be kept in sync by hand.
 
-Do not create a second README in `Runtime/Scripts/`, `Authoring/Scripts/`, or a sample folder to describe "the" example entity. Package Manager surfaces `Documentation~/index.md` directly via "View documentation" — a second copy elsewhere fragments the single source of truth and won't be found the same way. A sample's own README, if it has one, may explain what that specific sample demonstrates, but is not a substitute for the package-level conceptual doc in Documentation~.
+Do not create a second README in `Runtime/Scripts/`, `Authoring/Scripts/`, or a sample folder to describe "the" example entity. Package Manager surfaces the published `Documentation~/index.md` directly via "View documentation" — a second copy elsewhere fragments the single source of truth and won't be found the same way. A sample's own README, if it has one, may explain what that specific sample demonstrates, but is not a substitute for the package-level conceptual doc in `Documentation/`.
 
 `EntityArchetype` declarations do not satisfy this need and are not a substitute for it: an archetype documents component *types* only, not rationale or values, and most authored entities (Baker-produced, via SubScene) never construct one at all.
 

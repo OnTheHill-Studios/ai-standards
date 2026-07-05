@@ -4,16 +4,13 @@ This directory holds the canonical, agent-agnostic development standards that ap
 
 ---
 
-## Intended Repository Structure
+## Repository Structure
 
-This directory is designed to eventually become a git submodule pointing to an `ai-standards` GitHub repository maintained by OnTheHill Studios. That repo will be the single source of truth for development standards shared across all OTH projects.
+This directory is a git submodule pointing to the `ai-standards` GitHub repository maintained by OnTheHill Studios, the single source of truth for development standards shared across all OTH projects.
 
-When the submodule is set up:
 ```
 git submodule add git@github.com:OnTheHill-Studios/ai-standards.git ai-specs/standards
 ```
-
-Until then, the rule files in `rules/` are maintained directly in this project and should be manually synced with any other projects sharing the same standards.
 
 ---
 
