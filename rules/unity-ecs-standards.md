@@ -187,6 +187,8 @@ public partial struct MySystem : ISystem
 
 `ISystem` fields persist between `OnUpdate` calls because the world stores the struct by value — this is what makes caching possible, and why `ISystem` is preferred over `SystemBase` for performance-critical systems.
 
+This caching rule is for genuine cross-entity/relationship lookups (e.g. a claimant reading a linked target's data) — see [Optional Components — Split Jobs by Query, Not by Lookup](#optional-components--split-jobs-by-query-not-by-lookup) for why a `ComponentLookup` should not be used as a substitute for query-based filtering when the "other entity" is the one already being iterated.
+
 ---
 
 ## ECS Singleton Pattern
@@ -238,6 +240,70 @@ In most cases it can. The decision tree:
 | Writes to shared/singleton state (e.g. a `NativeReference`) | `.Schedule()` |
 | Must read job results immediately on the main thread the same frame | `.Run()` |
 | Fewer than ~10 entities doing trivial work | `SystemAPI.Query<>` loop on main thread |
+
+### Optional Components — Split Jobs by Query, Not by Lookup
+
+When a job's behavior branches on whether an entity carries an optional component, **split the work into multiple `IJobEntity` structs — one per combination** — each with a precise `[WithAll(typeof(T))]`/`[WithNone(typeof(T))]`-scoped query, and read/write the optional component as a normal `in`/`ref` `Execute` parameter. Do not use `ComponentLookup<T>.TryGetComponent` inside `Execute` to detect optional-component presence as a substitute for query filtering.
+
+**Why:**
+- Query filtering (`[WithAll]`/`[WithNone]`) excludes whole non-matching chunks with zero per-entity cost. A `ComponentLookup` lookup inside `Execute` pays a random-access chunk/archetype resolution cost for every entity the outer query matches, including ones that obviously don't have the component.
+- Direct `in`/`ref` `Execute` parameters read straight from the chunk's contiguous array (Burst/SIMD-friendly); `ComponentLookup` lookups defeat that sequential access pattern.
+- If the optional component ever needs to be written, a `ComponentLookup` field must be `[ReadOnly]` in a job scheduled with `.ScheduleParallel()` — writing to it (even only ever to the entity currently being iterated) throws `InvalidOperationException` at runtime (`... is not declared [ReadOnly] in an IJobParallelFor job. The container does not support parallel writing.`), because Unity cannot statically prove the write always targets the entity currently being iterated. Splitting by query sidesteps this entirely, since the write becomes an ordinary per-entity `ref` write on a job whose query already guarantees the component's presence.
+- The extra job-dispatch overhead (N `Schedule()` calls instead of 1) is a small fixed cost per frame, dwarfed by the per-entity savings at any nontrivial entity count.
+
+**Bad — single job, `ComponentLookup.TryGetComponent` branching:**
+```csharp
+[BurstCompile]
+public partial struct HealthRegenJob : IJobEntity
+{
+    public ComponentLookup<RegenBoostComponent> RegenBoostLookup; // must be [ReadOnly] to parallelize — but this job writes it
+    public float DeltaTime;
+
+    public void Execute(Entity entity, ref HealthComponent health)
+    {
+        if (RegenBoostLookup.TryGetComponent(entity, out var boost))
+        {
+            health.Value += boost.Rate * DeltaTime;
+            boost.RemainingTime -= DeltaTime;
+            RegenBoostLookup[entity] = boost; // throws at runtime under .ScheduleParallel()
+        }
+        else
+        {
+            health.Value += health.BaseRegenRate * DeltaTime;
+        }
+    }
+}
+```
+
+**Good — two jobs, `[WithAll]`/`[WithNone]`-scoped queries, direct `Execute` parameters:**
+```csharp
+[BurstCompile]
+[WithNone(typeof(RegenBoostComponent))]
+public partial struct HealthRegenJob : IJobEntity
+{
+    public float DeltaTime;
+
+    public void Execute(ref HealthComponent health)
+    {
+        health.Value += health.BaseRegenRate * DeltaTime;
+    }
+}
+
+[BurstCompile]
+[WithAll(typeof(RegenBoostComponent))]
+public partial struct HealthRegenBoostedJob : IJobEntity
+{
+    public float DeltaTime;
+
+    public void Execute(ref HealthComponent health, ref RegenBoostComponent boost)
+    {
+        health.Value += boost.Rate * DeltaTime;
+        boost.RemainingTime -= DeltaTime;
+    }
+}
+```
+
+Both jobs schedule independently with `.ScheduleParallel()` from `OnUpdate`, and their dependencies combine with `JobHandle.CombineDependencies`.
 
 Default to `.ScheduleParallel()`. Dropping to `.Schedule()` or `.Run()` requires a written justification comment at the call site.
 
