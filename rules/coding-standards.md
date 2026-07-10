@@ -90,6 +90,22 @@ public static float ComputeEfficiency(float sunlightHours, float idealHours, flo
 
 **Prohibited:** Do not use `//` double-slash comments for public-facing documentation. Use `///` only.
 
+**Prohibited:** Do not reference "AI Specs," the spec pipeline, spec file names/IDs, or any other artifact of the authoring workflow (see `spec-workflow.md`) inside XML doc comments. `<summary>`, `<remarks>`, and every other tag describe what the member does for a reader of the code — they are not a place to note which spec introduced it, that it was AI-generated, or how the pipeline works. If provenance needs to be recorded, it belongs in the spec's `## Post-Implementation Notes`, not in code.
+
+```csharp
+// Bad — references the internal spec pipeline
+/// <summary>
+/// Normalized moisture level of the soil, added per AI Spec 0042.
+/// </summary>
+public float MoistureLevel;
+
+// Good — describes the member itself
+/// <summary>
+/// Normalized moisture level of the soil. Range: 0 (bone dry) to 1 (saturated).
+/// </summary>
+public float MoistureLevel;
+```
+
 This file covers only general-purpose XML doc conventions. Before writing documentation comments, also check any other currently relevant standards/rules files for more nuanced XML documentation guidance specific to that domain.
 
 ---
