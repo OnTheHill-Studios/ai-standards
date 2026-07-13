@@ -55,6 +55,28 @@ Asmdef suffixes are `Runtime`, `Authoring`, `Editor`, `Tests.EditMode`, or `Test
 
 `OnTheHill` is the single root for all code identifiers (asmdefs and namespaces). Package IDs and repo names retain the legacy `com.othstudios.*` root — renaming them would break consumer manifests and CI/CD git URLs, so they are deliberately grandfathered. Do not use `OTHStudios` or `OnTheHillStudios` in new code; when touching a legacy file, migrate its identifiers to `OnTheHill` opportunistically. Encountering legacy roots in not-yet-touched packages is expected.
 
+### package.json `displayName`
+
+Every package's `displayName` is prefixed with `OTH ` (three letters, one space, no colon):
+
+```json
+{
+  "name": "com.othstudios.ecs.locomotion",
+  "displayName": "OTH ECS Locomotion"
+}
+```
+
+Pattern: `OTH <Feature Name>` — the feature name in Title Case with spaces (`OTH ECS Utilities`, not `OTH EcsUtilities` or `OTH ecs.utilities`).
+
+Rationale:
+
+- The Package Manager window lists packages by `displayName`. A shared prefix sorts all OTH packages together and makes ours immediately distinguishable from Unity and third-party packages.
+- Typing `OTH` in the Package Manager search bar filters the list to our packages.
+- The prefix is deliberately short: the list column is narrow and truncates long names, so `OnTheHill ` would push the distinguishing feature name out of view.
+- This does **not** conflict with the `OnTheHill` code-identifier rule above. `displayName` is UI text, not a code identifier — asmdefs and namespaces still use `OnTheHill`, and `OTH` in a displayName is correct, not legacy. It also visually matches the `com.othstudios.*` package ID shown alongside it in the Package Manager details pane.
+
+When touching a legacy package whose `displayName` lacks the prefix, add it opportunistically (a `displayName` change is a patch bump — it is not a code identifier and breaks nothing).
+
 If a single package grows to contain multiple sub-features, switch to feature folders (`Runtime/Scripts/Pathfinding/`, `Runtime/Scripts/Steering/`) with the type folders nested inside. Never accumulate dozens of unrelated systems in one flat `Systems/` folder.
 
 ---
