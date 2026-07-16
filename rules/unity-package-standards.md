@@ -8,6 +8,8 @@ These standards apply to all OTH Unity Packages (UPM) that are stored in GitHub 
 
 Every package follows this structure. The layout satisfies both Unity's UPM conventions (which the Package Manager and CI/CD depend on) and ECS separation of concerns.
 
+A **single-feature package** (the common case) looks like this:
+
 ```
 com.othstudios.<featurename>/
 ├── package.json
@@ -43,13 +45,39 @@ com.othstudios.<featurename>/
     └── index.md
 ```
 
+A **multi-sub-feature package** (see "Sub-Feature Folders" below) nests a `<SubFeature>/` layer under `Runtime/Scripts/` and `Authoring/Scripts/`, with the type folders inside it instead of at the top level:
+
+```
+com.othstudios.ecs.nature.plants/
+├── Runtime/
+│   ├── OnTheHill.ECS.Nature.Plants.Runtime.asmdef
+│   └── Scripts/
+│       ├── Components/          ← components shared by 2+ sub-features (public API surface)
+│       ├── Push/                ← sub-feature folder
+│       │   ├── Components/      ← components used only by Push
+│       │   ├── Systems/
+│       │   │   └── PushSystemGroup.cs
+│       │   ├── Jobs/
+│       │   └── Utilities/
+│       └── Growth/               ← another sub-feature folder, same shape
+│           ├── Components/
+│           ├── Systems/
+│           └── Jobs/
+├── Authoring/
+│   ├── OnTheHill.ECS.Nature.Plants.Authoring.asmdef
+│   └── Scripts/
+│       ├── Push/
+│       └── Growth/
+└── ...(Editor/, Tests/, Samples/, Documentation/ unchanged)
+```
+
 **Naming conventions** — one root token per layer, no alternatives:
 
 | Layer | Pattern | Example |
 |-------|---------|---------|
 | Package ID / repo name | `com.othstudios.<featurename>` | `com.othstudios.ecs.utilities` |
 | Assembly/asmdef | `OnTheHill.<FeatureName>.<Suffix>` | `OnTheHill.ECS.Utilities.Runtime` |
-| Namespace | `OnTheHill.<FeatureName>[.<Sub>]` | `OnTheHill.ECS.Utilities.Systems` |
+| Namespace | `OnTheHill.<FeatureName>[.<SubFeature>][.<Role>]` | `OnTheHill.ECS.Nature.Plants.Push.Systems` |
 
 Asmdef suffixes are `Runtime`, `Authoring`, `Editor`, `Tests.EditMode`, or `Tests.PlayMode`.
 
@@ -77,7 +105,11 @@ Rationale:
 
 When touching a legacy package whose `displayName` lacks the prefix, add it opportunistically (a `displayName` change is a patch bump — it is not a code identifier and breaks nothing).
 
-If a single package grows to contain multiple sub-features, switch to feature folders (`Runtime/Scripts/Pathfinding/`, `Runtime/Scripts/Steering/`) with the type folders nested inside. Never accumulate dozens of unrelated systems in one flat `Systems/` folder.
+### Sub-Feature Folders
+
+If a single package grows to contain multiple sub-features, switch to feature folders (`Runtime/Scripts/Pathfinding/`, `Runtime/Scripts/Steering/`) with the type folders nested inside, and mirror the split in the namespace (see "Namespaces" below — `OnTheHill.<FeatureName>.Pathfinding.Systems`, `OnTheHill.<FeatureName>.Steering.Systems`). Never accumulate dozens of unrelated systems in one flat `Systems/` folder.
+
+This only kicks in once a package actually has multiple distinct sub-features. A package with one cohesive feature keeps the flat, single-feature layout above — don't invent a sub-feature segment just to have one.
 
 ---
 
@@ -100,6 +132,8 @@ Four assemblies per package, with one-way dependency direction:
 
 Namespace root matches the assembly name minus the suffix: assembly `OnTheHill.ECS.Utilities.Runtime` → namespace root `OnTheHill.ECS.Utilities`.
 
+**Default (single-feature) shape** — the vast majority of packages:
+
 | Types | Namespace |
 |-------|-----------|
 | `IComponentData`, `IBufferElementData`, aspects (public data contract) | `OnTheHill.<FeatureName>` (package root) |
@@ -110,15 +144,29 @@ Namespace root matches the assembly name minus the suffix: assembly `OnTheHill.E
 | Editor tooling | `OnTheHill.<FeatureName>.Editor` |
 | Tests | `OnTheHill.<FeatureName>.Tests` |
 
+**Multi-sub-feature shape** — once a package has split into Sub-Feature Folders (see above), every non-shared type gets a `<SubFeature>` segment inserted between the package root and its role suffix:
+
+| Types | Namespace |
+|-------|-----------|
+| Components used by only **one** sub-feature | `OnTheHill.<FeatureName>.<SubFeature>` |
+| Components used by **two or more** sub-features (shared) | `OnTheHill.<FeatureName>` (package root — there is no deeper shared home available under the one-segment cap) |
+| Systems, system groups | `OnTheHill.<FeatureName>.<SubFeature>.Systems` |
+| Jobs | `OnTheHill.<FeatureName>.<SubFeature>.Jobs` |
+| Utilities | `OnTheHill.<FeatureName>.<SubFeature>.Utilities` |
+| Authoring MonoBehaviours + Bakers | `OnTheHill.<FeatureName>.<SubFeature>.Authoring` |
+| Editor tooling | `OnTheHill.<FeatureName>.<SubFeature>.Editor` |
+| Tests | `OnTheHill.<FeatureName>.<SubFeature>.Tests` |
+
 Rules:
 
-- **Components live at the package root**, not in a `.Data` or `.Components` sub-namespace. Components are the public API; a single `using OnTheHill.<FeatureName>;` gives a consumer the entire data contract without exposing systems or jobs.
-- **Maximum one sub-namespace level below the package root.** Folders nest deeper than namespaces do: `Runtime/Scripts/Systems/Simulation/FooSystem.cs` is still namespace `OnTheHill.<FeatureName>.Systems`, never `.Systems.Simulation`. Deeper nesting adds using-statement churn with no collision benefit inside a single package.
-- **Renaming a namespace on a public component is a breaking change** (same semver rule as renaming the component itself — baked subscene type hashes change). Gate behind a major version bump.
+- **Components live at the narrowest namespace that covers every consumer that needs them** — the owning sub-feature if only one sub-feature uses the component, or the package root if two or more do. Components are the public API; whichever `using` a consumer needs, that one statement gives them the entire relevant data contract without exposing systems or jobs.
+- **Maximum two sub-namespace levels below the package root: an optional `<SubFeature>` segment, then the mandatory role suffix.** A single-feature package has just the role suffix, exactly as before. Folders may still nest deeper than namespaces do: `Runtime/Scripts/Push/Systems/Simulation/FooSystem.cs` is still namespace `OnTheHill.<FeatureName>.Push.Systems`, never `.Push.Systems.Simulation`. If a sub-feature needs further breakdown beyond that, it should become its own package rather than a third namespace level — deeper nesting adds using-statement churn with no collision benefit.
+- **Introduce the `<SubFeature>` segment only when the package genuinely has multiple sub-features** (see Sub-Feature Folders above). Don't add it pre-emptively to a package that only has one.
+- **Renaming a namespace on a public component is a breaking change** (same semver rule as renaming the component itself — baked subscene type hashes change). Gate behind a major version bump. This includes moving a component between a sub-feature namespace and the shared package root when its usage changes from one sub-feature to two-or-more (or back).
 
-**Why components at the root, but machinery in sub-namespaces:** the namespace is designed around the consumer. Components are the package's public identity — `using OnTheHill.<FeatureName>;` hands a consumer the entire data contract and nothing else. Systems/jobs/utilities behind a segment keeps the root clean and makes coupling to internals a visible opt-in: a `using OnTheHill.<FeatureName>.Systems;` in consumer code is a reviewable signal that they depend on implementation, not just data.
+**Why components at the root (or sub-feature root), but machinery in role sub-namespaces:** the namespace is designed around the consumer. Components are the package's public identity — a single `using` statement hands a consumer the entire relevant data contract and nothing else. Systems/jobs/utilities behind a role segment keeps that root clean and makes coupling to internals a visible opt-in: a `using OnTheHill.<FeatureName>.<SubFeature>.Systems;` in consumer code is a reviewable signal that they depend on implementation, not just data.
 
-### Worked Example
+### Worked Example — Single-Feature Package
 
 Package `com.othstudios.ecs.locomotion`:
 
@@ -132,7 +180,26 @@ Package `com.othstudios.ecs.locomotion`:
 | `Authoring/Scripts/MoveSpeedAuthoring.cs` | `OnTheHill.ECS.Locomotion.Authoring` |
 | `Tests/EditMode/SteeringSystemTests.cs` | `OnTheHill.ECS.Locomotion.Tests` |
 
-Every package defines exactly one top-level `SystemGroup` (`Runtime/Scripts/Systems/<FeatureName>SystemGroup.cs`). All systems in the package declare `[UpdateInGroup(typeof(<FeatureName>SystemGroup))]` (directly or via nested groups).
+### Worked Example — Multi-Sub-Feature Package
+
+Package `com.othstudios.ecs.nature.plants`, split into `Push` and `Growth` sub-features:
+
+| File | Namespace |
+|------|-----------|
+| `Runtime/Scripts/Components/PlantId.cs` (used by both Push and Growth) | `OnTheHill.ECS.Nature.Plants` (shared — package root) |
+| `Runtime/Scripts/Push/Components/PushForce.cs` (used only by Push) | `OnTheHill.ECS.Nature.Plants.Push` |
+| `Runtime/Scripts/Push/Systems/PushSystemGroup.cs` | `OnTheHill.ECS.Nature.Plants.Push.Systems` |
+| `Runtime/Scripts/Push/Jobs/ApplyPushJob.cs` | `OnTheHill.ECS.Nature.Plants.Push.Jobs` |
+| `Authoring/Scripts/Push/PushForceAuthoring.cs` | `OnTheHill.ECS.Nature.Plants.Push.Authoring` |
+| `Runtime/Scripts/Growth/Systems/GrowthSystemGroup.cs` | `OnTheHill.ECS.Nature.Plants.Growth.Systems` |
+| `Runtime/Scripts/Growth/Jobs/GrowStemJob.cs` | `OnTheHill.ECS.Nature.Plants.Growth.Jobs` |
+| `Tests/EditMode/ApplyPushJobTests.cs` | `OnTheHill.ECS.Nature.Plants.Push.Tests` |
+
+If `PushForce` later becomes needed by `Growth` too, it moves from `OnTheHill.ECS.Nature.Plants.Push` to the shared package root `OnTheHill.ECS.Nature.Plants` — a major-version change per the renaming rule above, since it changes the component's baked type identity from a consumer's perspective.
+
+### System Groups
+
+Every package defines exactly one top-level `SystemGroup` (`Runtime/Scripts/Systems/<FeatureName>SystemGroup.cs` for a single-feature package). In a multi-sub-feature package, each sub-feature additionally defines its own `<SubFeature>SystemGroup` (`Runtime/Scripts/<SubFeature>/Systems/<SubFeature>SystemGroup.cs`), nested inside the package's top-level group via `[UpdateInGroup(typeof(<FeatureName>SystemGroup))]`; individual systems then update in their sub-feature's group, not the package's top-level group directly.
 
 Consumers then order the entire package relative to their code with a single attribute, and cross-package ordering in CI/CD-assembled projects is declared in one place (package B's group updates after package A's group).
 
@@ -182,7 +249,7 @@ Do not create a second README in `Runtime/Scripts/`, `Authoring/Scripts/`, or a 
 
 ## Semver Rules
 
-The `Components/` folder is the semver surface area of the package:
+Every `Components/` folder in the package — the package-root one and, in a multi-sub-feature package, each `<SubFeature>/Components/` folder — is semver surface area:
 
 | Change | Version bump |
 |--------|-------------|

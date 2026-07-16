@@ -21,6 +21,32 @@ Authoring/Scripts/ ← MonoBehaviour + Baker pairs (one file per component; sepa
 - All ECS components must be `public struct` implementing `IComponentData`
 - Every component must have a corresponding Authoring class in its own separate file
 - Baker classes must **not** contain XML doc comments inside object initializer blocks — they are valid only on the component's struct fields
+- Every Authoring `MonoBehaviour` must carry an `[AddComponentMenu]` attribute. Without one, Unity falls back to listing the component under **Scripts/<AssemblyName>/...**, which buries it behind the compiled assembly name instead of the package's actual namespace — the component becomes very hard to find in the **Add Component** menu.
+
+### AddComponentMenu Pathing
+
+The menu path mirrors the type's namespace, one segment per namespace level, using Unity's menu separator `/` (not `>`) — but **drop the trailing `.Authoring` segment**. The `[AddComponentMenu]` attribute only ever applies to `MonoBehaviour`-derived types, and only Authoring classes are `MonoBehaviour`s in this architecture (per `unity-package-standards.md`, Runtime contains no MonoBehaviours) — so every single entry anyone will ever see in that menu is already an authoring component. Repeating "Authoring" as a path segment is a redundant click that disambiguates nothing.
+
+| Namespace | AddComponentMenu path |
+|-----------|----------------------|
+| `OnTheHill.ECS.Nature.Plants.Authoring` | `OnTheHill/ECS/Nature/Plants` |
+| `OnTheHill.ECS.Locomotion.Authoring` | `OnTheHill/ECS/Locomotion` |
+| `OnTheHill.ECS.Nature.Plants.Push.Authoring` (multi-sub-feature package, `Push` sub-feature — see `unity-package-standards.md`) | `OnTheHill/ECS/Nature/Plants/Push` |
+
+```csharp
+namespace OnTheHill.ECS.Nature.Plants.Authoring
+{
+    [AddComponentMenu("OnTheHill/ECS/Nature/Plants/Plant Growth")]
+    public class PlantGrowthAuthoring : MonoBehaviour
+    {
+        ...
+    }
+}
+```
+
+The final path segment is the menu item's display name, not the class name — write it as a spaced, human-readable label (`Plant Growth`, not `PlantGrowthAuthoring`) since the folder path already establishes the authoring/ECS context and Unity's own convention (`Mesh Renderer`, `Audio Source`) is spaced Title Case, not PascalCase.
+
+**Do not add a further subpath for the type's role** (`Authoring`, `Systems`, `Jobs`, `MonoBehaviour`, etc.). This only makes sense as disambiguation if more than one of those roles could ever appear as a sibling in the same menu — but `Systems` and `Jobs` are structs, never `MonoBehaviour`s, and structurally cannot carry `[AddComponentMenu]` or appear in **Add Component** at all. There is nothing in that menu to disambiguate from.
 
 ---
 
