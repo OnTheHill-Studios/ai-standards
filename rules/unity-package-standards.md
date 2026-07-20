@@ -217,7 +217,7 @@ Consumers then order the entire package relative to their code with a single att
 
 - Consuming projects must list the package under `"testables"` in their `Packages/manifest.json` or the package's tests will not run. Document this in the package README — CI setups forget it constantly.
 - Add `[assembly: InternalsVisibleTo("OnTheHill.<FeatureName>.Tests.EditMode")]` (and PlayMode as needed) in an `AssemblyInfo.cs` in Runtime so internal systems can be tested without widening the public API.
-- Base ECS runtime tests on the `ECSTestsFixture` pattern (clean `World` per test) so systems are tested in isolation without a full subscene bake.
+- Base ECS runtime tests on the shared `com.othstudios.ecs.testing` package's `EcsSystemGroupTestFixture<TGroup>` (clean `World` per test, modeled on Unity's own internal `ECSTestsFixture` pattern) so systems are tested in isolation without a full subscene bake — see `unity-ecs-testing-standards.md` for the dependency, inheritance, and `TGroup`-matching rules.
 
 ---
 
