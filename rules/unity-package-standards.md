@@ -85,25 +85,33 @@ Asmdef suffixes are `Runtime`, `Authoring`, `Editor`, `Tests.EditMode`, or `Test
 
 ### package.json `displayName`
 
-Every package's `displayName` is prefixed with `OTH ` (three letters, one space, no colon):
+Every package's `displayName` is prefixed with `OTH ` (three letters, one space, no colon). If the package is primarily ECS-based (its runtime logic is built on ECS components/systems, not just a MonoBehaviour wrapper that happens to touch ECS), insert an additional `(ECS) ` tag immediately after the `OTH ` prefix:
 
 ```json
 {
   "name": "com.othstudios.ecs.locomotion",
-  "displayName": "OTH ECS Locomotion"
+  "displayName": "OTH (ECS) Locomotion"
 }
 ```
 
-Pattern: `OTH <Feature Name>` — the feature name in Title Case with spaces (`OTH ECS Utilities`, not `OTH EcsUtilities` or `OTH ecs.utilities`).
+```json
+{
+  "name": "com.othstudios.editortools",
+  "displayName": "OTH Editor Tools"
+}
+```
+
+Pattern: `OTH [(ECS) ]<Feature Name>` — the feature name in Title Case with spaces (`OTH (ECS) Utilities`, not `OTH ECS Utilities`, `OTH EcsUtilities`, or `OTH ecs.utilities`). Omit the `(ECS)` tag entirely for packages that aren't primarily ECS-based — don't repeat "ECS" in the feature name itself once the tag is present.
 
 Rationale:
 
-- The Package Manager window lists packages by `displayName`. A shared prefix sorts all OTH packages together and makes ours immediately distinguishable from Unity and third-party packages.
+- The Package Manager window lists packages by `displayName`. A shared `OTH ` prefix sorts all OTH packages together and makes ours immediately distinguishable from Unity and third-party packages.
 - Typing `OTH` in the Package Manager search bar filters the list to our packages.
 - The prefix is deliberately short: the list column is narrow and truncates long names, so `OnTheHill ` would push the distinguishing feature name out of view.
-- This does **not** conflict with the `OnTheHill` code-identifier rule above. `displayName` is UI text, not a code identifier — asmdefs and namespaces still use `OnTheHill`, and `OTH` in a displayName is correct, not legacy. It also visually matches the `com.othstudios.*` package ID shown alongside it in the Package Manager details pane.
+- The `(ECS)` tag lets someone scanning the Package Manager list (or filtering search results) immediately tell which packages are ECS-based versus plain MonoBehaviour/Editor packages, without opening each one's details pane.
+- This does **not** conflict with the `OnTheHill` code-identifier rule above. `displayName` is UI text, not a code identifier — asmdefs and namespaces still use `OnTheHill`, and `OTH` (and `(ECS)`) in a displayName is correct, not legacy. It also visually matches the `com.othstudios.*` package ID shown alongside it in the Package Manager details pane.
 
-When touching a legacy package whose `displayName` lacks the prefix, add it opportunistically (a `displayName` change is a patch bump — it is not a code identifier and breaks nothing).
+When touching a legacy package whose `displayName` lacks the `OTH ` prefix or, for an ECS-based package, the `(ECS)` tag, add it opportunistically (a `displayName` change is a patch bump — it is not a code identifier and breaks nothing).
 
 ### Sub-Feature Folders
 
