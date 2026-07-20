@@ -335,6 +335,102 @@ Default to `.ScheduleParallel()`. Dropping to `.Schedule()` or `.Run()` requires
 
 ---
 
+## Shared Writers and Deferred Job Completion
+
+When more than one scheduled job touches a writer or dependency shared across jobs, three mechanically distinct bugs show up, and they are easy to conflate because they present the same way: code that works in the common case and only breaks (or silently regresses) once scheduling timing or entity counts line up a particular way. Treat them as three separate rules, not one — the fix for one is often the wrong fix for another, and applying it to the wrong container type does not work.
+
+**Why these are easy to miss in review:**
+- Pattern 1 and Pattern 2 are usually silent unless a query actually matches entities on both sides in the same tick, so a reviewer scanning the diff in isolation sees correct-looking code.
+- Pattern 3 never throws at all — it's a pure performance regression, not a correctness bug, so it won't show up as a test failure either.
+- All three surface around the same visual cue: a `.Complete()` immediately following a schedule call, or more than one `.AsParallelWriter()` / `.ScheduleParallel()` touching the same container in one system. When you see that shape, stop and ask which of these three patterns applies before assuming the existing code is fine.
+
+### Pattern 1 — Reusing a Single `EntityCommandBuffer.ParallelWriter` Per Tick
+
+`EntityCommandBuffer.AsParallelWriter()` claims/checks the ECB's own safety handle **on every call**. Calling it a second time in the same tick while an earlier-vended writer's job is still in flight throws at runtime. The fix is **not** to chain the jobs — it's to call `.AsParallelWriter()` exactly **once**, store the result in a local, and pass that same value to every job that needs it that tick. The jobs can still all be scheduled independently off the same input `JobHandle`; only the writer acquisition needs to happen once.
+
+**Bad — `AsParallelWriter()` called once per job; throws if `FooInstantJob`'s job is still running when `FooGradualJob`'s call happens:**
+```csharp
+JobHandle instantHandle = new FooInstantJob { Ecb = ecb.AsParallelWriter() }.ScheduleParallel(state.Dependency);
+JobHandle gradualHandle = new FooGradualJob { Ecb = ecb.AsParallelWriter() }.ScheduleParallel(state.Dependency);
+```
+
+**Good — acquire the writer once, reuse the same value. Jobs can still be scheduled independently:**
+```csharp
+var ecbWriter = ecb.AsParallelWriter();
+JobHandle instantHandle = new FooInstantJob { Ecb = ecbWriter }.ScheduleParallel(state.Dependency);
+JobHandle gradualHandle = new FooGradualJob { Ecb = ecbWriter }.ScheduleParallel(state.Dependency);
+```
+
+### Pattern 2 — Chaining Separately-Scheduled Jobs That Share a Raw `NativeContainer` Writer
+
+This is the opposite fix for a different container family. A `NativeParallelHashMap`/`NativeParallelMultiHashMap`'s `ParallelWriter` supports concurrent writes from worker threads within one `Schedule` call, but the job safety system still requires separately scheduled jobs that write the same container to be chained — scheduling two unrelated jobs off the same input `JobHandle` (even if each calls `.AsParallelWriter()` on its own) throws `InvalidOperationException`: `"previously scheduled job X writes to ... you must include it as a dependency of the newly scheduled job."` The fix here is to chain the schedule calls themselves.
+
+**Bad — both scheduled from the same `state.Dependency`, no relation to each other:**
+```csharp
+JobHandle a = new FooJob { Map = map.AsParallelWriter() }.ScheduleParallel(state.Dependency);
+JobHandle b = new BarJob { Map = map.AsParallelWriter() }.ScheduleParallel(state.Dependency);
+```
+
+**Good — `b` depends on `a`. Each job still gets its own `AsParallelWriter()` call; query mutual-exclusivity (if applicable) makes the actual write order irrelevant, so this is safe:**
+```csharp
+JobHandle a = new FooJob { Map = map.AsParallelWriter() }.ScheduleParallel(state.Dependency);
+JobHandle b = new BarJob { Map = map.AsParallelWriter() }.ScheduleParallel(a);
+```
+
+**Pattern 1's fix and Pattern 2's fix are not interchangeable.** Deduping the writer-acquisition call (Pattern 1) does nothing for the dependency-tracking failure in Pattern 2, and chaining schedule calls (Pattern 2) does nothing for the repeated-`AsParallelWriter()` failure in Pattern 1. Which one applies depends on which container type is involved and which safety check is actually failing — don't cargo-cult one fix onto the other bug.
+
+### Pattern 3 — Deferring `JobHandle` Completion for Cross-System Raw-Container Pipelines
+
+This pattern is unrelated to writer acquisition entirely — it's about when a produced `JobHandle` gets completed. Raw `NativeContainer`s stored on singleton `IComponentData` and shared as scratch state across multiple systems/phases (e.g. a Demand → Allocate → Apply pipeline) sit outside Unity's automatic per-`ComponentType` job-dependency tracking (`ComponentDependencyManager`), because jobs access the container directly rather than through `ComponentTypeHandle`/`ComponentLookup`/`EntityQuery`.
+
+A first-pass fix is to call `state.Dependency.Complete()` at the end of the producing system's `OnUpdate`, immediately after scheduling. This works, but forces a hard main-thread stall the instant the jobs are scheduled, discarding the parallelism the jobs were scheduled for and serializing every system that runs afterward in the same group update.
+
+**The correct fix:** give the singleton component holding the raw container a `public JobHandle WriteHandle` field tracking "the most recent job known to read or write this container." Downstream systems combine that stored handle into their own job's input dependency (`JobHandle.CombineDependencies(state.Dependency, theMap.WriteHandle)`) instead of relying on a prior `.Complete()`, and write their own produced handle back into that field before returning — including read-only jobs, so a later clear correctly waits on reads too. The only legitimate `.Complete()` calls on that handle are immediately before the container is next cleared/reused (typically at the top of the producing system's next `OnUpdate`, by which point a full tick's worth of other systems has run, so the wait is nearly always a no-op), and in `OnDestroy` before disposing the container.
+
+**Bad — hard stall the instant jobs are scheduled; every later system in this update blocks behind it:**
+```csharp
+public void OnUpdate(ref SystemState state)
+{
+    var map = SystemAPI.GetSingletonRW<FooMapComponent>();
+    map.ValueRW.Map.Clear();
+    state.Dependency = new FooWriteJob { Map = map.ValueRW.Map.AsParallelWriter() }.ScheduleParallel(state.Dependency);
+    state.Dependency.Complete(); // <-- forces the stall right here
+}
+```
+
+**Good — `FooMapComponent.WriteHandle` is a `JobHandle` field. Complete happens lazily, right before the next reuse, not right after scheduling:**
+```csharp
+public void OnUpdate(ref SystemState state)
+{
+    var map = SystemAPI.GetSingletonRW<FooMapComponent>();
+    map.ValueRW.WriteHandle.Complete(); // completes *last* tick's handle — nearly always already done
+    map.ValueRW.Map.Clear();
+    JobHandle produced = new FooWriteJob { Map = map.ValueRW.Map.AsParallelWriter() }.ScheduleParallel(state.Dependency);
+    map.ValueRW.WriteHandle = produced;
+    state.Dependency = produced;
+}
+```
+
+A downstream system reading the same map combines `WriteHandle` instead of relying on a prior `.Complete()`:
+```csharp
+public void OnUpdate(ref SystemState state)
+{
+    var fooMap = SystemAPI.GetSingletonRW<FooMapComponent>();
+    JobHandle inputDeps = JobHandle.CombineDependencies(state.Dependency, fooMap.ValueRW.WriteHandle);
+    JobHandle produced = new BarReadJob { Map = fooMap.ValueRW.Map }.ScheduleParallel(inputDeps);
+    fooMap.ValueRW.WriteHandle = produced; // this system read it too — mark it, so the next clear waits on this read
+    state.Dependency = produced;
+}
+```
+
+This rule scopes specifically to raw containers outside automatic dependency tracking. Ordinary `IComponentData` field access through the normal query mechanism does not need this pattern — the ECS world already handles that dependency chaining for you.
+
+### Retroactive Audit Guidance
+
+If you encounter an existing `.Complete()` call, a repeated `.AsParallelWriter()` call, or multiple jobs sharing one container's writer while working in a package — even on an unrelated task — pause and check which of these three patterns applies. Flag it or fix it rather than silently leaving a known-suboptimal or fragile pattern in place.
+
+---
+
 ## Assembly References for ECS
 
 `LocalToWorld` and all transform components live in the `Unity.Transforms` assembly, which is **separate** from `Unity.Entities`. Always include both in `.asmdef` files that use transform data:
