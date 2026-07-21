@@ -51,6 +51,7 @@ ai-specs/
 | `ai-specs/standards/rules/unity-ecs-standards.md` | Unity ECS conventions: ISystem, IJobEntity, singletons, parallelization |
 | `ai-specs/standards/rules/unity-ecs-testing-standards.md` | ECS test setup: `com.othstudios.ecs.testing` dependency scoping, fixture inheritance, `TGroup` matching |
 | `ai-specs/standards/rules/unity-ui-toolkit-standards.md` | UI Toolkit (USS/UXML) styling rules |
+| `ai-specs/standards/rules/shader-standards.md` | HLSL and `.shader` comment/documentation conventions |
 | `ai-specs/standards/rules/excluded-paths.md` | Directories that must never be touched |
 | `ai-specs/standards/rules/spec-workflow.md` | How to find, implement, and close out a spec |
 
