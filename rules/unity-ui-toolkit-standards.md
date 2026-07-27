@@ -71,6 +71,17 @@ Unity's built-in `tooltip` property on `VisualElement` (set via the `tooltip` UX
 
 Setting the `tooltip` attribute is necessary but not sufficient. Every UI Toolkit document that surfaces tooltips to the player must also include a **Tooltip Renderer**: one component, owned by the UI root, that listens for pointer events across the whole hierarchy and is actually responsible for drawing and positioning the tooltip.
 
+### When to Use Tooltips
+
+Tooltips are not a blanket "add to every element" pattern. A tooltip is required for:
+
+- **Anything interactable** — buttons, toggles, sliders, dropdowns, list rows, or any other element that responds to input. The tooltip should describe what the interaction does.
+- **Anywhere header text renders** — section headers, titles, and similar labeling text should carry a tooltip if the header itself doesn't fully convey its meaning.
+- **Art and artistic photos** — concept art, illustrations, character portraits, or any artistic image rendered in the UI must have a tooltip that includes the author/artist of the piece, the name of the piece, and/or what the image depicts (include whichever of these are available/applicable; at minimum, state what the image depicts).
+- **Abbreviated measurements** — any UI text that uses an abbreviated unit or measurement (e.g., `hp`, `dmg`, `ms`, `kg`, `atk spd`) must have a tooltip that spells out the fully defined word or string being abbreviated (e.g., `hp` → "Health Points").
+
+Tooltips are **not** required for backgrounds or backdrops (non-interactive decorative imagery filling panel space, screen backgrounds, etc.) — these are exempt even though they are images.
+
 ### Requirements
 
 - One Tooltip Renderer per `UIDocument` root — do not add per-element or per-screen listeners.
