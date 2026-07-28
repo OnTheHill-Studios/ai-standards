@@ -4,6 +4,26 @@ These standards apply to all Unity UI Toolkit (USS/UXML) development in this pac
 
 ---
 
+## Construction Method
+
+Any persistent or player-facing UI must be authored **declaratively**: UXML defines structure, USS defines style, and C# is limited to behavior and data binding (event handling, populating dynamic content, wiring bindings, runtime state changes). This is the default construction method for all UI Toolkit work in OTH packages.
+
+- **Do not** build `VisualElement` trees imperatively in C# (`new VisualElement()`, `new Label()`, chained `.Add()` calls, etc.) to construct static layout. If a layout can be expressed in UXML, it belongs in UXML.
+- **Do not** use legacy `OnGUI`/IMGUI for anything player-facing. `OnGUI` is not a supported UI path for shipped or player-visible screens.
+
+### Exceptions
+
+A narrow, explicitly-scoped exception may use `OnGUI` or code-only `VisualElement` construction — but only when the case is genuinely temporary or non-player-facing, and only when the exception is stated outright rather than left to be inferred. Examples of the kind of case this covers:
+
+- A temporary editor-only debug overlay (never shipped, never seen by players).
+- An inert bake-and-inspect sample checkpoint that a later spec is already known to replace with real UI Toolkit chrome.
+
+If you take this exception, **say so explicitly** — in the spec that authorizes the sample/tool, and in a doc comment on the code itself (e.g. `// Exception: OnGUI is used here deliberately as a temporary bake-and-inspect checkpoint; spec 004 replaces this with UI Toolkit chrome.`). An `OnGUI` or code-built `VisualElement` block with no such statement is not an approved exception — it's a standards violation, regardless of the author's intent.
+
+Silence is never a carve-out. A spec or PR that uses `OnGUI`/imperative construction without calling out why is expected to be flagged in review and fixed, not read as an implicit exception.
+
+---
+
 ## USS Styling
 
 When styling UI Toolkit elements, **never override Unity's built-in USS class names in code or in your own USS files**. Doing so silently clobbers Unity's defaults for every element of that type.
@@ -124,6 +144,8 @@ Shipping a feature with tooltip text authored but no renderer wired up is treate
 ## Font Size Standards
 
 Small font sizes are a recurring problem: text that looks fine at design time is unreadable at typical play distance, even with the game window maximized. These minimums apply to all runtime UI Toolkit text (`Label`, `Button`, `TextField`, etc.), measured at a **1080p reference resolution**.
+
+These minimums are scoped to UI Toolkit text elements by design — they assume the USS-driven sizing and scaling model described under Scaling below. UI built under an approved Construction Method exception (e.g. an `OnGUI` debug overlay) is not held to these minimums, since `OnGUI` has no equivalent USS-backed scaling story. That exemption is not a quality pass, though: exception UI is by definition non-shipping or non-player-facing (per the Construction Method section above), and going unmeasured against these minimums is not license to treat it as production-facing or player-visible.
 
 ### Minimum sizes by role
 
