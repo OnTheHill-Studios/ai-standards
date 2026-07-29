@@ -106,7 +106,7 @@ The samples folder has two names depending on context:
 | Local development (package lives in `MyProject/Packages/`) | `Samples/` | Unity ignores tilde-prefixed folders when the package is on disk locally, so the folder must be visible for the editor to iterate on it |
 | Distributed package (via Package Manager) | `Samples~/` | The tilde hides the folder from Unity's compiler until the user explicitly imports a sample |
 
-**The `package.json` entry always references `Samples~/`** — that is the path Unity Package Manager expects. CI/CD handles renaming `Samples/` → `Samples~/` at build time before publishing. Never commit `Samples~/` to the repository; always commit `Samples/`.
+**The `package.json` entry always references `Samples/` (no tilde) while developing.** Per Unity's UPM CLI recommendation, the tilde is a publish-time concern only — CI/CD handles renaming both the folder (`Samples/` → `Samples~/`) and the corresponding path inside `package.json` at build time before publishing. Never commit `Samples~/` to the repository, and never commit a `package.json` whose `samples` entry already contains the tilde; always commit `Samples/` and the tilde-free path.
 
 ### Folder Name: `Documentation/` vs `Documentation~/`
 
