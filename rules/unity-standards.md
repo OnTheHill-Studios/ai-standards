@@ -13,6 +13,50 @@ For ECS-specific conventions, see `unity-ecs-standards.md`. For UI Toolkit styli
 
 ---
 
+## AddComponentMenu Placement
+
+**Every `MonoBehaviour` — regardless of package, feature, or whether it's ECS-related — must carry an `[AddComponentMenu]` attribute.** Without one, Unity falls back to listing the component under **Scripts/<AssemblyName>/...**, which buries it behind the compiled assembly name instead of the package's actual namespace, making it very hard to find in the **Add Component** menu. This applies to plain gameplay scripts, UI behaviours, editor-facing components, ECS Authoring components — every `MonoBehaviour`, full stop.
+
+### Pathing
+
+The menu path mirrors the type's namespace, one segment per namespace level, using Unity's menu separator `/` (not `>`) — but **drop trailing segments that only name the type's role** (`.Authoring`, `.Bootstrap`, etc.) rather than a real organizational level. If the namespace has no such role segment, use it as-is.
+
+Because the path mirrors the namespace directly, no extra convention is needed to keep ECS components grouped separately — ECS code already lives under an `OnTheHill.ECS.*` namespace root (see `unity-ecs-standards.md`), so mirroring that namespace naturally nests every ECS Authoring component under an `OnTheHill/ECS/...` menu path, distinct from plain gameplay `MonoBehaviour`s under `OnTheHill/<Feature>/...`. Do not hand-craft an `ECS/` prefix outside of what the namespace already produces, and do not add one for non-ECS components.
+
+| Namespace | AddComponentMenu path |
+|-----------|----------------------|
+| `OnTheHill.ECS.Nature.Plants.Authoring` | `OnTheHill/ECS/Nature/Plants` |
+| `OnTheHill.ECS.Locomotion.Authoring` | `OnTheHill/ECS/Locomotion` |
+| `OnTheHill.ECS.Nature.Plants.Push.Authoring` (multi-sub-feature package, `Push` sub-feature — see `unity-package-standards.md`) | `OnTheHill/ECS/Nature/Plants/Push` |
+| `OnTheHill.Interaction.Doors` (plain gameplay `MonoBehaviour`, no role segment) | `OnTheHill/Interaction/Doors` |
+| `OnTheHill.UI.HUD.Bootstrap` | `OnTheHill/UI/HUD` |
+
+```csharp
+namespace OnTheHill.ECS.Nature.Plants.Authoring
+{
+    [AddComponentMenu("OnTheHill/ECS/Nature/Plants/Plant Growth")]
+    public class PlantGrowthAuthoring : MonoBehaviour
+    {
+        ...
+    }
+}
+
+namespace OnTheHill.Interaction.Doors
+{
+    [AddComponentMenu("OnTheHill/Interaction/Doors/Sliding Door")]
+    public class SlidingDoor : MonoBehaviour
+    {
+        ...
+    }
+}
+```
+
+The final path segment is the menu item's display name, not the class name — write it as a spaced, human-readable label (`Plant Growth`, not `PlantGrowthAuthoring`; `Sliding Door`, not `SlidingDoor`) since the folder path already establishes context and Unity's own convention (`Mesh Renderer`, `Audio Source`) is spaced Title Case, not PascalCase.
+
+**Do not add a further subpath for the type's role** (`Authoring`, `Systems`, `Jobs`, `MonoBehaviour`, `Bootstrap`, etc.). This only makes sense as disambiguation if more than one role could ever appear as a sibling in the same menu — but non-`MonoBehaviour` types (ECS `Systems`, `Jobs`, plain classes) structurally cannot carry `[AddComponentMenu]` or appear in **Add Component** at all. There is nothing in that menu to disambiguate from.
+
+---
+
 ## Asset Safety
 
 ### .meta Files
