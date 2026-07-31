@@ -25,6 +25,7 @@ git submodule add git@github.com:OnTheHill-Studios/ai-standards.git ai-specs/sta
 | `rules/unity-standards.md` | Unity/ECS conventions, asset safety, test coverage |
 | `rules/excluded-paths.md` | Directories that must never be touched by any agent |
 | `rules/spec-workflow.md` | How to find, implement, and close out a spec |
+| `rules/faq-standards.md` | When and how to capture a recurring point of confusion as an FAQ entry |
 
 ---
 

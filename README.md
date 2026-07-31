@@ -54,6 +54,7 @@ ai-specs/
 | `ai-specs/standards/rules/shader-standards.md` | HLSL and `.shader` comment/documentation conventions |
 | `ai-specs/standards/rules/excluded-paths.md` | Directories that must never be touched |
 | `ai-specs/standards/rules/spec-workflow.md` | How to find, implement, and close out a spec |
+| `ai-specs/standards/rules/faq-standards.md` | When and how to capture a recurring point of confusion as an FAQ entry |
 
 Then:
 
