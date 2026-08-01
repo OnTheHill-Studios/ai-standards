@@ -57,6 +57,26 @@ The final path segment is the menu item's display name, not the class name — w
 
 ---
 
+## Custom Inspectors
+
+**Do not create a new custom inspector or property drawer unless explicitly asked for one.** The default Unity Inspector (reflection-based, driven by `[SerializeField]`) is the default approach for every `MonoBehaviour` and `ScriptableObject`. This section is not license to add `[CustomEditor]` classes proactively — it's about keeping an *already-existing* one in sync so it doesn't silently go stale.
+
+**Before editing a `MonoBehaviour` or `ScriptableObject`, check whether it *already* has an associated custom inspector** — a class marked `[CustomEditor(typeof(YourType))]` (or `[CustomPropertyDrawer]` for a serialized field's type). Custom inspectors typically look up serialized fields by name (`serializedObject.FindProperty("fieldName")`) or draw fields explicitly rather than relying on Unity's default reflection-based layout. Adding, renaming, removing, or retyping a `[SerializeField]`/public field on the target class does **not** automatically appear in the Inspector UI if a custom inspector exists — the change is silently invisible (or the inspector throws/logs a null `SerializedProperty` error) until the inspector code is updated to match.
+
+### What This Means in Practice
+
+- Before changing serialized fields on a type, search the codebase for `[CustomEditor(typeof(<TypeName>))]` targeting that type (including base classes, since `[CustomEditor(typeof(Base), true)]` applies to subclasses too).
+- If a custom inspector exists, update it in the same change:
+  - New field → add the corresponding `FindProperty` lookup and `EditorGUILayout`/`PropertyField` call (or explain in the PR/spec notes if it's intentionally omitted from the custom UI).
+  - Renamed field → update the string passed to `FindProperty` to match; a stale name silently returns `null` and either throws or drops the field from the drawn UI.
+  - Removed field → remove the corresponding lookup/draw call; a dangling `FindProperty` reference is dead code at best and a `NullReferenceException` at worst.
+- The same applies to `[CustomPropertyDrawer]` implementations when the drawer targets a `struct`/class used as a serialized field type elsewhere.
+- If a type's custom inspector calls `DrawDefaultInspector()` (or `base.OnInspectorGUI()`) instead of drawing fields individually, new fields do appear automatically — check which pattern the inspector uses before assuming an update is needed.
+
+Treat this as part of the same unit of work as the field change, not a follow-up: a spec or PR that adds fields to an authoring component without touching its custom inspector is incomplete if that inspector exists.
+
+---
+
 ## Asset Safety
 
 ### .meta Files

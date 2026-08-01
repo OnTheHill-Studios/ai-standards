@@ -168,3 +168,85 @@ These figures follow Microsoft's Xbox Accessibility Guidelines (XAG 101), which 
 - Author every font size in USS (or a shared USS custom property) — never as a hardcoded `style.fontSize` literal in C#, per the USS Styling rules above. This is what makes a future global text-scale setting possible without touching every screen.
 - Text must be able to scale up to 200% of its minimum without breaking layout (no clipped or overlapping text). Prefer flexible containers over fixed-height text fields so scaled text can grow.
 - Verify readability at actual play distance and at 1080p, not just in the Editor's Game view, which usually renders larger than a player's real screen.
+
+---
+
+## Performance
+
+These practices come from Unity's own Unite 2024 guidance ("Getting the Best Performance with UI Toolkit," Nicholas Bomeo) plus cross-checked, current Unity 6.x documentation. They apply to `UIDocument` and, as of Unity 6.5+, `PanelRenderer` alike — both consume the same **Panel Settings** asset, so the settings below carry over regardless of which component a package uses. `PanelRenderer` (Component > UI Toolkit > Panel Renderer) is Unity's newer, `Renderer`-based replacement for `UIDocument`; new work should default to it, but nothing below is UIDocument-specific.
+
+### Vertex budget
+
+UI Toolkit batches elements that fit into the same pre-allocated vertex buffer. A panel's vertex buffer is sized automatically by default (`Vertex Budget = 0` on the Panel Settings asset), which can silently split one UI into multiple draw calls once it grows past the default allocation.
+
+- If the UI Toolkit Debugger / Frame Debugger shows more draw calls than expected for a single screen, check whether the vertex buffer is being exceeded before assuming it's a texture or masking problem.
+- Raise **Vertex Budget** on the Panel Settings asset just enough to fit the screen's geometry into one buffer — don't set it arbitrarily high; an oversized buffer wastes memory that's reserved whether or not the panel is using it.
+
+### Dynamic atlasing
+
+UI Toolkit's uber shader supports up to **8 textures per batch**. A screen cycling through more than 8 unique, non-atlased textures will break batches every 9th texture, even if none of the images are large.
+
+- For runtime-assembled UI where the exact texture combination can't be predicted ahead of time (inventories, procedurally populated lists, etc.), enable **dynamic atlasing** on the Panel Settings asset rather than hand-authoring Sprite Atlases. It atlases non-atlased images automatically as elements are created/destroyed.
+- Configure **minimum/maximum atlas size** and the size filter (exclude oversized textures that shouldn't be atlased) on Panel Settings.
+- Use the **Dynamic Atlas Viewer** in the UI Toolkit Debugger to inspect fill/fragmentation. If a long-running panel's atlas fragments badly, `RuntimePanelUtils.ResetDynamicAtlas()` clears and refits it.
+- Static Sprite Atlases are still the right tool for UI whose texture set is known ahead of time; dynamic atlasing is for the "can't predict the combination" case.
+
+### Masking
+
+- **Rectangular masks** are free from a batching standpoint — no stencil buffer, no batch break, unlimited nesting. Prefer these whenever the mask shape can be a rectangle.
+- **Rounded-corner / SVG-graphics masks** require the stencil buffer and break the batch per masking container. Nesting is capped at **7 levels**; anything past that silently falls back to rectangular masking.
+- If a UI has multiple levels of stencil-based masking, apply the **Mask Container** usage hint to the outermost masking element to collapse the root + first nested level into shared batching setup instead of breaking per level.
+- Don't apply Mask Container reflexively — on a rectangular mask, or on masking that's already shallow, it forces an unnecessary batch break of its own. Verify with the Frame Debugger that it's actually reducing draw calls before keeping it.
+
+### Usage hints (animation & transforms)
+
+UI Toolkit exposes four usage hints (`VisualElement.usageHints`, or `usage-hints` in UXML) that move work from CPU/vertex-buffer patching onto the GPU. Most UI Toolkit performance work in practice is "use the correct hint," not deep re-architecture:
+
+| Hint | Use when | Effect |
+|---|---|---|
+| `DynamicTransform` | An element's position/rotation/scale changes frequently (e.g., animated UI) | Applies transform offsets in the shader instead of patching the vertex buffer — cheaper on CPU, slightly more on GPU |
+| `GroupTransform` | A *container* moves and has children using `DynamicTransform` | Breaks the batch once per move to set a new reference frame, instead of updating every child's dynamic-transform data individually |
+| `DynamicColor` | An element's tint/color changes frequently | Applies tinting in the shader instead of patching vertex color data |
+| `MaskContainer` | A stencil-masked container has nested masked children | See Masking above |
+
+Additional animation guidance:
+
+- Prefer the `transform` styling properties (`translate`, `scale`, `rotate`) over changing `position`/`size` directly — `transform` offsets the already-computed layout position and doesn't trigger layout recalculation, unlike changing relative position/size.
+- Prefer **inline styles** over adding/removing USS classes for frequently-animated properties on elements with large child hierarchies. Class changes force re-evaluation of whether the new class affects every descendant (CSS cascade semantics); inline style changes generally don't.
+- USS transitions will auto-apply `DynamicTransform` for you if it's missing, but that costs one extra frame the first time it fires. Set the hint explicitly up front on animated elements to avoid the hitch.
+
+### Runtime data binding (Unity 6+)
+
+Runtime data binding uses reflection by default to walk a bound data source's properties. For anything binding frequently or in bulk, avoid the reflection cost and gate updates explicitly:
+
+- Mark bindable data classes with `[GeneratePropertyBag]` (and the properties themselves with `[CreateProperty]`) so the companion object is source-generated instead of built via reflection. The containing assembly must also be marked for source generation to run.
+- Implement `IDataSourceViewHashProvider.GetViewHashCode()` so the binding system can detect whether a source actually changed, rather than assuming it did. A cheap monotonically-incrementing version number is fine — you don't need to hash the object's real contents. This also lets you batch multiple field changes into a single UI refresh by controlling exactly when the version bumps.
+- Implement `INotifyBindablePropertyChanged` and raise its `propertyChanged` event so only the bindings for the properties that actually changed get updated, not every binding on the object.
+- Watch the **Update Runtime Bindings** Profiler marker to confirm these are paying off on a given screen.
+
+### Activation / deactivation cost
+
+Hiding and showing elements is not a single interchangeable operation — `opacity`, `visibility`, `display: none`, and removing the element from the hierarchy have meaningfully different costs, and picking the wrong one for the use case is an easy, common mistake:
+
+| Method | Cost while hidden | Cost to toggle | Best for |
+|---|---|---|---|
+| `opacity` / off-screen position | High — layout, styling, and bindings keep updating; geometry is still sent to the GPU | Low | Frequent, brief toggles (e.g., a blink) |
+| `visibility` | High — same as above, minus GPU submission | Low | Frequent, brief toggles |
+| `style.display = DisplayStyle.None` | Low — stops rendering and layout participation | Medium | Elements hidden for moderate stretches |
+| `RemoveFromHierarchy()` | Lowest — no bindings, no layout, no memory held for the element | Highest | Elements hidden for long stretches (e.g., a closed options window) |
+
+Rule of thumb: cheap-to-toggle methods (`opacity`/`visibility`) suit things that flip state often and briefly; hierarchy removal suits things shown rarely and hidden most of the time. `display: none` sits in between.
+
+### Overdraw
+
+UI Toolkit content is always transparent, even a plain filled rectangle, and its uber shader makes overdraw more GPU-expensive than a typical simple shader would be. Apply the standard mitigations: hide (per the activation/deactivation table above) any UI fully covered by another opaque panel rather than leaving it rendering underneath, and check actual overdraw with a native GPU profiler/frame debugger rather than eyeballing it — it isn't visible just by looking at the running game.
+
+### Memory management
+
+USS stylesheets hold **hard references** to every texture/sprite they use — loading a stylesheet loads its referenced assets, whether or not anything on screen uses them yet. To control UI memory footprint, load/unload stylesheets via Addressables/Asset Bundles, or split a large UI into multiple `UIDocument`/`PanelRenderer` instances so unused screens can be unloaded independently.
+
+### Debugging what's invalidating your UI
+
+`PanelSettings.SetPanelChangeReceiver()` lets you subscribe a listener that fires on every UI change; logging from it and reading the resulting stack trace in the Console will point at the exact script/line that triggered a given style/layout/binding update — useful for tracking down an unexpected invalidation without guessing.
+
+---
