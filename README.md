@@ -10,7 +10,7 @@ Spec-Writing AI (e.g. Claude via Cowork)     Implementing AI (e.g. Claude Code)
             │  authors spec in ai-specs/specs/           │
             ├──────────────────────────────────────────►│
             │                                            │ reads spec + project rules
-            │                                            │ generates C# + tests
+            │                                            │ generates C#/Java + tests
             │                                            │ fills Post-Implementation Notes
             │                                            │ updates index.md status
             │◄──────────────────────────────────────────┤
@@ -40,11 +40,21 @@ ai-specs/
 
 ## For Any Implementing AI — Start Here
 
-**Before writing a single line of code, read all of the following:**
+**Before writing a single line of code, read the stack-agnostic files, then the table for whichever stack this project is built on.**
+
+### Stack-Agnostic (read regardless of project type)
 
 | File | What It Covers |
 |------|----------------|
 | `ai-specs/standards/rules/brand-standards.md` | OTH color palette — read before writing any UI or visual output |
+| `ai-specs/standards/rules/excluded-paths.md` | Directories that must never be touched |
+| `ai-specs/standards/rules/spec-workflow.md` | How to find, implement, and close out a spec |
+| `ai-specs/standards/rules/faq-standards.md` | When and how to capture a recurring point of confusion as an FAQ entry |
+
+### Unity / C# Projects
+
+| File | What It Covers |
+|------|----------------|
 | `ai-specs/standards/rules/coding-standards.md` | C# naming, XML docs, formatting, test patterns |
 | `ai-specs/standards/rules/unity-standards.md` | General Unity rules, asset safety, brand colors, samples, testing |
 | `ai-specs/standards/rules/unity-package-standards.md` | UPM package layout, naming/namespace conventions, assembly separation, system groups, dependency pinning, semver |
@@ -52,9 +62,14 @@ ai-specs/
 | `ai-specs/standards/rules/unity-ecs-testing-standards.md` | ECS test setup: `com.othstudios.ecs.testing` dependency scoping, fixture inheritance, `TGroup` matching |
 | `ai-specs/standards/rules/unity-ui-toolkit-standards.md` | UI Toolkit (USS/UXML) styling rules |
 | `ai-specs/standards/rules/shader-standards.md` | HLSL and `.shader` comment/documentation conventions |
-| `ai-specs/standards/rules/excluded-paths.md` | Directories that must never be touched |
-| `ai-specs/standards/rules/spec-workflow.md` | How to find, implement, and close out a spec |
-| `ai-specs/standards/rules/faq-standards.md` | When and how to capture a recurring point of confusion as an FAQ entry |
+
+### Java / Fabric (Minecraft Mod) Projects
+
+| File | What It Covers |
+|------|----------------|
+| `ai-specs/standards/rules/java-coding-standards.md` | Java naming, Javadoc, formatting, performance, JUnit test patterns |
+| `ai-specs/standards/rules/fabric-mod-standards.md` | Gradle/Loom project layout, package naming, entrypoints, registries, Mixins, datagen, networking, resource safety, versioning |
+| `ai-specs/standards/rules/minecraft-gui-standards.md` | Custom `Screen`/`ClickableWidget` UI conventions — layout, localization, tooltips/narration, scaling, performance |
 
 Then:
 

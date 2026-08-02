@@ -21,11 +21,22 @@ git submodule add git@github.com:OnTheHill-Studios/ai-standards.git ai-specs/sta
 | `README.md` | AI pipeline description; implementing agent start-here guide |
 | `HANDOFF.md` | Agent handoff protocol (Steps 1–5 + checklist) |
 | `template.md` | Spec template — copy this to author a new spec |
-| `rules/coding-standards.md` | C# naming, XML docs, formatting, AAA test patterns |
-| `rules/unity-standards.md` | Unity/ECS conventions, asset safety, test coverage |
+| `rules/brand-standards.md` | OTH color palette — stack-agnostic |
 | `rules/excluded-paths.md` | Directories that must never be touched by any agent |
 | `rules/spec-workflow.md` | How to find, implement, and close out a spec |
 | `rules/faq-standards.md` | When and how to capture a recurring point of confusion as an FAQ entry |
+| **Unity / C#** | |
+| `rules/coding-standards.md` | C# naming, XML docs, formatting, AAA test patterns |
+| `rules/unity-standards.md` | General Unity rules, asset safety, samples, test coverage |
+| `rules/unity-package-standards.md` | UPM package layout, namespaces, assembly separation, semver |
+| `rules/unity-ecs-standards.md` | Unity ECS conventions: ISystem, IJobEntity, singletons, parallelization |
+| `rules/unity-ecs-testing-standards.md` | ECS test fixture and dependency-scoping rules |
+| `rules/unity-ui-toolkit-standards.md` | UI Toolkit (USS/UXML) styling rules |
+| `rules/shader-standards.md` | HLSL and `.shader` comment/documentation conventions |
+| **Java / Fabric (Minecraft mods)** | |
+| `rules/java-coding-standards.md` | Java naming, Javadoc, formatting, performance, JUnit test patterns |
+| `rules/fabric-mod-standards.md` | Gradle/Loom project layout, entrypoints, registries, Mixins, datagen, networking, versioning |
+| `rules/minecraft-gui-standards.md` | Custom `Screen`/`ClickableWidget` UI conventions |
 
 ---
 
