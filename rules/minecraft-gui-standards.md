@@ -38,7 +38,7 @@ assets/<modid>/textures/gui/widgets/<widget_name>.png
 
 **Never hardcode a literal UI string.** Every piece of player-facing text — button labels, titles, tooltips, narration — must go through `Text.translatable(String, Object...)` with a lang key defined in `assets/<modid>/lang/en_us.json`, never `Text.literal(...)` for anything the player is meant to read as mod content. `Text.literal` is reserved for genuinely non-localizable content (a player's own chosen name, raw debug output).
 
-Lang keys follow Minecraft's own convention: `<category>.<modid>.<name>`, e.g. `gui.onthehillstudios.magic_forge.title`, `gui.onthehillstudios.magic_forge.smelt_button`.
+Lang keys follow Minecraft's own convention: `<category>.<modid>.<name>`, e.g. `gui.magic_forge.title`, `gui.magic_forge.smelt_button`.
 
 ```java
 // Bad — hardcoded literal string, not localizable
@@ -46,7 +46,7 @@ this.addDrawableChild(ButtonWidget.builder(Text.literal("Smelt"), this::onSmelt)
 
 // Good — translatable, keyed
 this.addDrawableChild(ButtonWidget.builder(
-    Text.translatable("gui.onthehillstudios.magic_forge.smelt_button"),
+    Text.translatable("gui.magic_forge.smelt_button"),
     this::onSmelt
 ).build());
 ```

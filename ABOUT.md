@@ -35,7 +35,7 @@ git submodule add git@github.com:OnTheHill-Studios/ai-standards.git ai-specs/sta
 | `rules/shader-standards.md` | HLSL and `.shader` comment/documentation conventions |
 | **Java / Fabric (Minecraft mods)** | |
 | `rules/java-coding-standards.md` | Java naming, Javadoc, formatting, performance, JUnit test patterns |
-| `rules/fabric-mod-standards.md` | Gradle/Loom project layout, entrypoints, registries, Mixins, datagen, networking, versioning |
+| `rules/fabric-mod-standards.md` | Gradle/Loom project layout, entrypoints, registries, Mixins, datagen, networking, commands, versioning |
 | `rules/minecraft-gui-standards.md` | Custom `Screen`/`ClickableWidget` UI conventions |
 
 ---

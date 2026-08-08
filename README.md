@@ -68,7 +68,7 @@ ai-specs/
 | File | What It Covers |
 |------|----------------|
 | `ai-specs/standards/rules/java-coding-standards.md` | Java naming, Javadoc, formatting, performance, JUnit test patterns |
-| `ai-specs/standards/rules/fabric-mod-standards.md` | Gradle/Loom project layout, package naming, entrypoints, registries, Mixins, datagen, networking, resource safety, versioning |
+| `ai-specs/standards/rules/fabric-mod-standards.md` | Gradle/Loom project layout, package naming, entrypoints, registries, Mixins, datagen, networking, commands, resource safety, versioning |
 | `ai-specs/standards/rules/minecraft-gui-standards.md` | Custom `Screen`/`ClickableWidget` UI conventions — layout, localization, tooltips/narration, scaling, performance |
 
 Then:

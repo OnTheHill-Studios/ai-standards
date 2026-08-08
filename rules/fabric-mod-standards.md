@@ -15,7 +15,7 @@ These standards apply to all Minecraft: Java Edition mods built on the Fabric to
 ├── README.md
 ├── src/
 │   ├── main/
-│   │   ├── java/com/onthehillstudios/<modid>/
+│   │   ├── java/com/onthehill/<modid>/
 │   │   │   ├── <ModId>.java              ← common (main) entrypoint
 │   │   │   ├── block/                    ← Block classes
 │   │   │   ├── item/                     ← Item classes
@@ -33,7 +33,7 @@ These standards apply to all Minecraft: Java Edition mods built on the Fabric to
 │   │       ├── assets/<modid>/           ← lang, textures, models, sounds
 │   │       └── data/<modid>/             ← recipes, loot tables, tags, worldgen
 │   ├── client/
-│   │   ├── java/com/onthehillstudios/<modid>/
+│   │   ├── java/com/onthehill/<modid>/
 │   │   │   ├── <ModId>Client.java        ← client entrypoint
 │   │   │   ├── screen/                   ← Screen + widget classes (see minecraft-gui-standards.md)
 │   │   │   ├── render/                   ← BlockEntityRenderer, EntityRenderer, etc.
@@ -43,7 +43,7 @@ These standards apply to all Minecraft: Java Edition mods built on the Fabric to
 │   ├── server/                            ← only if the mod has genuinely server-only logic beyond common
 │   │   └── ...
 │   └── test/
-│       └── java/com/onthehillstudios/<modid>/
+│       └── java/com/onthehill/<modid>/
 │           └── ...                        ← mirrors src/main/java package structure
 ```
 
@@ -53,7 +53,7 @@ A mod with no dedicated server-only logic omits `src/server/` entirely — most 
 
 ## Package Naming
 
-Base package: `com.onthehillstudios.<modid>`, mirroring the studio's real domain (`onthehillstudios.com`) the same way the C# standard's `OnTheHill` root mirrors the studio name for Unity code. `<modid>` is the mod's Fabric mod ID: lowercase, `snake_case` if multiple words, matching `fabric.mod.json`'s `id` field exactly.
+Base package: `com.onthehill.<modid>`. This deliberately does **not** reuse the `com.othstudios.*` root used for Unity package IDs (see `unity-package-standards.md`) — that root is grandfathered legacy Unity-package-ID naming (per the same standard's own note on `OTHStudios`/`OnTheHillStudios` being legacy), not a cross-stack convention to extend. Fabric mods are a fresh codebase with no legacy package IDs to preserve, so they start from `com.onthehill`, matching the `OnTheHill` root already used for C# code identifiers (asmdefs/namespaces) rather than the older `othstudios` package-ID root. `<modid>` is the mod's Fabric mod ID: lowercase, `snake_case` if multiple words, matching `fabric.mod.json`'s `id` field exactly.
 
 | Sub-package | Contains |
 |-------------|----------|
@@ -86,6 +86,45 @@ Fabric's manifest-declared entrypoints are the only place mod bootstrapping happ
 | `server` | `<ModId>Server.java` implementing `DedicatedServerModInitializer` | Dedicated server only | Genuinely server-only setup — rare; most mods never need this entrypoint |
 
 **The common (`main`) entrypoint must never reference a client-only class** (anything in `net.minecraft.client.*`, or this mod's own `client` package). This is the direct Fabric equivalent of the Unity package standard's Runtime/Authoring one-way dependency rule — a class reachable from `main` can run on a dedicated server, which has no client classes on its classpath at all, so a stray client reference is not a style nit, it is a `NoClassDefFoundError` crash on any dedicated server running the mod. Client-only code lives in the `client` source set and is reached only from the `client` entrypoint or classes it constructs.
+
+### Defer Server-Only Eager Work
+
+The `main` entrypoint's `onInitialize()` runs on **every physical install** — including a pure client that only ever joins someone else's remote server and never hosts anything itself. It is reachable from both physical sides, but that does not make its body "server code that happens to also compile for client" — everything in it runs unconditionally, every launch, on every install, client included.
+
+Any work that is genuinely server-only — loading or writing a config file the server needs, constructing a scheduler or other server-side service object, opening a database connection — must not run eagerly in `onInitialize()` or in a field initializer reached from it. Defer it into a `ServerLifecycleEvents.SERVER_STARTED` (or `SERVER_STARTING`, if the work must finish before the server accepts connections) handler, which only fires once a real `MinecraftServer` — dedicated *or* integrated (singleplayer) — actually exists.
+
+```java
+// Bad — runs on every client launch, including a pure client that never
+// hosts anything; produces a stray, unexplained config/mymod.json and a
+// live scheduler on install profiles that will never use either.
+@Override
+public void onInitialize()
+{
+    ModConfig.load();
+    scheduler = new TaskScheduler();
+}
+```
+
+```java
+// Good — deferred until a server (dedicated or integrated) actually exists.
+@Override
+public void onInitialize()
+{
+    ServerLifecycleEvents.SERVER_STARTED.register(server ->
+    {
+        ModConfig.load();
+        scheduler = new TaskScheduler();
+    });
+}
+```
+
+See "Command Executors Must Resolve Deferred State Lazily, Not Capture It at Registration" under Commands below for the corollary this deferral creates: anything registered *before* `SERVER_STARTED` fires (a command dispatcher, most notably) cannot simply read `scheduler` as a field captured at registration time, because it will still be `null` when that registration runs.
+
+### Singleplayer and LAN Fire the Same Lifecycle Events as a Dedicated Server
+
+`ServerLifecycleEvents.SERVER_STARTED`/`SERVER_STOPPING`/`SERVER_STOPPED` and `ServerPlayConnectionEvents.JOIN`/`DISCONNECT` all fire normally for the integrated server that backs singleplayer and "Open to LAN" — this is documented directly in Fabric API's own javadocs, which call out an integrated server as a normal case for these events, not a special one requiring its own code path. If a mod registers these events at all, singleplayer and LAN run through the exact same handlers a dedicated server does.
+
+The practical consequence worth designing around deliberately, not discovering by accident: in singleplayer, the host player is *always* counted as "online" for the entire session — `SERVER_STARTED` and the host's own `JOIN` fire together at world load, `DISCONNECT` and `SERVER_STOPPING` fire together on quit. Any logic gated on "is anyone online" — a presence-gated background task, an idle-shutdown timer, an away-message system — will typically become a permanent no-op in singleplayer/LAN. That may be exactly the intended behavior (there's no one else to notify), or it may silently disable a feature the mod author expected to keep running. Decide which one is intended and state it explicitly in the mod's own docs or spec, rather than leaving it to be discovered as a bug report.
 
 ---
 
@@ -156,6 +195,170 @@ Mixins are the mechanism for modifying vanilla/library behavior this mod does no
 - Register the sender/receiver side in the appropriate entrypoint: `PayloadTypeRegistry` + `ServerPlayNetworking`/`ClientPlayNetworking` registration for `main`/`client` respectively, matching the Entrypoints rule above — a client-bound-packet receiver is client-only code and must not be reachable from `main`.
 - Never trust client-sent packet data as pre-validated on the server — re-validate range/state server-side exactly as if the packet came from an untrusted source, because it does.
 
+### Type Registration Is Unconditional; Receiver Registration May Be Deferred
+
+Fabric's networking API has two distinct steps that are easy to fold into a single "register networking" method, but they carry different, non-negotiable timing requirements:
+
+| Step | API | When it must happen |
+|---|---|---|
+| **Type registration** — declares what a payload looks like | `PayloadTypeRegistry.serverboundPlay()`/`.clientboundPlay().register(id, codec)` | Unconditionally, at mod-init time, on **every** physical install (client or server) — regardless of whether a server will ever actually run |
+| **Receiver registration** — declares what happens when a payload arrives | `ServerPlayNetworking.registerGlobalReceiver(...)` / `ClientPlayNetworking.registerGlobalReceiver(...)` | May be deferred to whenever the state it depends on exists (e.g. inside `ServerLifecycleEvents.SERVER_STARTED`) |
+
+A client that never hosts anything still runs its own `onInitializeClient()`, which may register a *receiver* for a server-to-client payload before any server exists. If that payload's *type* was never declared — because type and receiver registration were bundled into one method and the whole method was deferred until server start "to avoid server-only work running on a pure client" (see "Defer Server-Only Eager Work" above) — receiver registration throws `IllegalArgumentException: Cannot register handler as no payload type has been registered...` at client startup. The type declaration itself has no server dependency at all; only the receiver's *behavior* might.
+
+```java
+// Bad — type and receiver registration bundled into one deferred call; a
+// pure client's own client-side receiver registration for this payload
+// has no declared type to attach to yet, and throws at startup.
+ServerLifecycleEvents.SERVER_STARTED.register(server -> registerNetworking());
+
+private static void registerNetworking()
+{
+    PayloadTypeRegistry.playS2C().register(SyncStatePayload.ID, SyncStatePayload.CODEC);
+    ServerPlayNetworking.registerGlobalReceiver(RequestSyncPayload.ID, (payload, context) -> { ... });
+}
+```
+
+```java
+// Good — type registration is unconditional and early; only the receiver,
+// which needs actual server state, is deferred.
+@Override
+public void onInitialize()
+{
+    PayloadTypeRegistry.playS2C().register(SyncStatePayload.ID, SyncStatePayload.CODEC);
+    PayloadTypeRegistry.playC2S().register(RequestSyncPayload.ID, RequestSyncPayload.CODEC);
+}
+
+// Elsewhere — e.g. a later lifecycle hook, once server state actually exists:
+ServerLifecycleEvents.SERVER_STARTED.register(server ->
+    ServerPlayNetworking.registerGlobalReceiver(RequestSyncPayload.ID, (payload, context) -> { ... })
+);
+```
+
+Register every payload type the mod defines — both directions, from whichever of `main`/`client` is appropriate — unconditionally at mod-init. Only the corresponding receiver's *registration timing* is free to depend on later-constructed state.
+
+---
+
+## Commands
+
+### Client Commands and Server Commands Must Not Share a Literal Path Prefix
+
+Fabric exposes two entirely separate command dispatchers: `ClientCommandRegistrationCallback` (client-only commands — e.g. one that opens a config GUI — handled entirely locally and never sent anywhere) and `CommandRegistrationCallback` (real commands executed on the server, reachable from RCON/console too). They look similar to register but do not compose the way two subtrees of the same command would.
+
+The client intercepts *any* chat input matching a client-registered command node **before** it is ever sent to the server. Fabric's `ClientCommandInternals.executeCommand` only lets unmatched input fall through to the server when the client dispatcher fails to match *any* node at all (`dispatcherUnknownCommand` / `dispatcherParseException`); a partial match — the literal matches, but a deeper subargument doesn't — is treated as a client-side parse failure and is never forwarded. So if a mod registers a client command at `/mymod config` and *also* registers a server command tree at `/mymod config <subargs...>`, the client dispatcher matches `mymod config` as a complete, valid client command and swallows the input outright. The server-side subtree becomes permanently unreachable through chat, with a failure mode ranging from "silently does nothing" to a Brigadier parse error that looks server-side but isn't.
+
+```java
+// Bad — client GUI-opener and server config tree share the "config" literal.
+// "/mymod config foo" is fully matched by the client dispatcher and never
+// reaches the server's own "/mymod config <arg>" node.
+ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+    dispatcher.register(ClientCommandManager.literal("mymod")
+        .then(ClientCommandManager.literal("config").executes(ctx -> openConfigScreen()))));
+
+CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+    dispatcher.register(CommandManager.literal("mymod")
+        .then(CommandManager.literal("config")
+            .then(CommandManager.argument("key", StringArgumentType.word()).executes(ctx -> setConfig(ctx))))));
+```
+
+```java
+// Good — disjoint literal names; the client dispatcher can never shadow
+// the server's subtree, because their paths don't overlap at any node.
+ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+    dispatcher.register(ClientCommandManager.literal("mymod")
+        .then(ClientCommandManager.literal("gui").executes(ctx -> openConfigScreen()))));
+
+CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+    dispatcher.register(CommandManager.literal("mymod")
+        .then(CommandManager.literal("config")
+            .then(CommandManager.argument("key", StringArgumentType.word()).executes(ctx -> setConfig(ctx))))));
+```
+
+If a mod exposes both a client-side command and a server-side command tree under the same mod namespace (a common shape — a local GUI opener plus a real server config command), give them disjoint literal names starting from the first token, never overlapping paths.
+
+### Opening a Screen from a Chat-Executed Command Must Wait a Tick
+
+A command typed into chat runs synchronously inside the same call that submits the chat message, and the chat screen closes itself (`setScreenAndShow(null)`) immediately after that call returns. A `Screen` opened synchronously inside the command's `executes()` callback gets clobbered by that close a moment later — the symptom is the new screen flashing for a single frame and then vanishing back to gameplay, which reads as a UI bug rather than the timing issue it actually is.
+
+Defer the screen-open to the next client tick with `MinecraftClient.execute(Runnable)` — the client extends `BlockableEventLoop`/`ReentrantBlockableEventLoop`, which provides `execute(Runnable)` for exactly this "run after the current event finishes" purpose — so it runs after the chat screen has already finished closing itself.
+
+```java
+// Bad — opened synchronously inside the command; the chat screen's own
+// close-on-submit runs immediately after and clobbers it.
+.executes(ctx ->
+{
+    MinecraftClient.getInstance().setScreenAndShow(new ConfigScreen());
+    return Command.SINGLE_SUCCESS;
+});
+```
+
+```java
+// Good — deferred to the next tick, after the chat screen has closed.
+.executes(ctx ->
+{
+    MinecraftClient client = MinecraftClient.getInstance();
+    client.execute(() -> client.setScreenAndShow(new ConfigScreen()));
+    return Command.SINGLE_SUCCESS;
+});
+```
+
+This applies to any `setScreenAndShow` call made from inside a command's `executes()` body, not just an obvious GUI-opener command — a command that conditionally opens a confirmation screen partway through its own logic needs the same deferral.
+
+### Command Executors Must Resolve Deferred State Lazily, Not Capture It at Registration
+
+Corollary to "Defer Server-Only Eager Work" under Entrypoints above: Minecraft builds its command dispatcher well before most `ServerLifecycleEvents` fire — around `MinecraftServer` construction, ahead of `SERVER_STARTED`. If a command's `executes()` callback captures a field that gets populated later (per that deferral rule), it captures whatever that field held at registration time — typically `null` — **permanently**. The dispatcher is not rebuilt just because the field's value changed afterward.
+
+```java
+// Bad — scheduler is null at command-registration time (it's populated
+// later, in a SERVER_STARTED handler); every invocation of this command
+// NPEs forever, because the executor closed over the null reference.
+TaskScheduler scheduler = null; // assigned later in a SERVER_STARTED handler
+
+dispatcher.register(CommandManager.literal("mymod")
+    .then(CommandManager.literal("status")
+        .executes(ctx -> { scheduler.reportStatus(ctx.getSource()); return Command.SINGLE_SUCCESS; })));
+```
+
+```java
+// Good — a Supplier is captured instead of the value; each invocation
+// resolves it fresh, after it has actually been populated.
+Supplier<TaskScheduler> schedulerSupplier = () -> scheduler;
+
+dispatcher.register(CommandManager.literal("mymod")
+    .then(CommandManager.literal("status")
+        .executes(ctx -> { schedulerSupplier.get().reportStatus(ctx.getSource()); return Command.SINGLE_SUCCESS; })));
+```
+
+Pass a `Supplier<T>` (or an equivalent lazy accessor) into command registration whenever the referenced state comes from deferred initialization, and call it inside the executor — never pass the not-yet-initialized value itself at registration time.
+
+### Permission Predicates Must Not Fail Silently
+
+A `.requires()` predicate on a Brigadier command node determines whether that node is even visible to, or executable by, a given source. Some permission integrations require an unchecked cast to call — Fabric's own `fabric-permission-api-v1`, for example, adds `checkPermission(...)` to `Entity`/`CommandSourceStack` via mixin/interface injection rather than a real compile-time interface. If a `.requires()` predicate throws for any reason — a missing mixin target on an unexpected mod combination, a misconfigured permission backend — Brigadier's node-visibility filtering does not guarantee a loud failure: the observable symptom is typically just "the command silently does nothing," with nothing in-game or in the log pointing at a permission check as the actual cause.
+
+```java
+// Bad — an exception inside the predicate surfaces as a silently missing command.
+.requires(source -> Permissions.check(source, "mymod.command.reload", 2))
+```
+
+```java
+// Good — a predicate failure is a loud, logged, fail-closed warning instead
+// of an invisible dead end.
+.requires(source ->
+{
+    try
+    {
+        return Permissions.check(source, "mymod.command.reload", 2);
+    }
+    catch (Exception exception)
+    {
+        LOGGER.warn("Permission check for 'mymod.command.reload' threw; denying access.", exception);
+        return false;
+    }
+});
+```
+
+Wrap any `.requires()` predicate that depends on an external permission integration in a try/catch that logs a warning and defaults to denying access — a permission-check bug should be loud, not silent.
+
 ---
 
 ## Resource & Data Safety
@@ -182,3 +385,5 @@ Equivalent in spirit to the Unity standard's Asset Safety section — these are 
 - Never do expensive work (world scans, pathfinding, file I/O, network calls) synchronously inside `tick()` or a render callback — offload to Fabric's scheduled-task facilities or an async path, and apply the results back on the next tick.
 - Prefer Fabric API's provided hooks (`ServerTickEvents`, `AttackBlockCallback`, `UseBlockCallback`, etc.) over a mixin whenever an event/callback already covers the need — see Mixins above for when a mixin is actually justified instead.
 - Before implementing against any Fabric API / Minecraft mapped API, verify the signature against the exact Minecraft + Fabric API version pinned in `gradle.properties` — Yarn mappings and Fabric API surface both change between Minecraft versions, and training data may be stale, exactly as the Unity standard warns for Unity API versions.
+
+  **When there is no public documentation to check against** — a very recent Minecraft version, a mapping set with no published changelog, an API that changed shape entirely rather than just moving — do not fall back on "how this API usually looks" from prior familiarity. Verify directly against the dependency jars already sitting in the local Gradle cache: run `javap -p` on the mapped/deobfuscated jar under `~/.gradle/caches/fabric-loom/...` (the Loom cache path for the project's configured mappings), or unzip a library's `-sources.jar` from `~/.gradle/caches/modules-2/...` when one is cached. Real examples this technique catches that guessing from training data would not: `GuiGraphics` being renamed, `Minecraft.setScreen` being renamed to `setScreenAndShow` with no plain getter left for the current screen, and `GameProfile.getName()` becoming `GameProfile.name()` once the type became a `record`. Each produces code that reads as plausible and compiles against nothing that exists — the only way to catch it before a build failure is to check the actual jar.

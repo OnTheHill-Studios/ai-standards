@@ -13,7 +13,7 @@ These standards apply to all Java code in Fabric mod projects, regardless of whi
 | Private / protected fields | `_camelCase` | `private float _internalTimer;` |
 | Public fields (rare — prefer accessors, see below) | `PascalCase` | `public static final Item MAGIC_WAND` *(constant — see Constants row)* |
 | Constants (`static final`), enum constants | `SCREAMING_SNAKE_CASE` | `static final float MAX_ENERGY = 100.0f;` |
-| Packages | all-lowercase, no underscores, no camelCase | `com.onthehillstudios.<modid>.block` |
+| Packages | all-lowercase, no underscores, no camelCase | `com.onthehill.<modid>.block` |
 | Type parameters (generics) | single uppercase letter, or `PascalCase` for a descriptive name | `T`, `TState` |
 | **snake_case for any identifier other than a package name** | **PROHIBITED** | Never use for a class, method, field, or local variable |
 
@@ -223,12 +223,12 @@ double sq = value * value;
 // Bad — resolves the same registry entry every tick
 public void tick()
 {
-    Item wand = Registries.ITEM.get(Identifier.of("onthehillstudios", "magic_wand"));
+    Item wand = Registries.ITEM.get(Identifier.of("magic_forge", "magic_wand"));
     // ...
 }
 
 // Good — resolved once, reused
-private static final Item MAGIC_WAND = Registries.ITEM.get(Identifier.of("onthehillstudios", "magic_wand"));
+private static final Item MAGIC_WAND = Registries.ITEM.get(Identifier.of("magic_forge", "magic_wand"));
 
 public void tick()
 {
