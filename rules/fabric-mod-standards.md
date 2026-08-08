@@ -4,6 +4,12 @@ These standards apply to all Minecraft: Java Edition mods built on the Fabric to
 
 ---
 
+## Language Choice: Java, Not Kotlin
+
+Write Fabric mods in **Java**, per `java-coding-standards.md` — not Kotlin. Kotlin is a common alternative in the wider Fabric modding community (via the `fabric-language-kotlin` entrypoint bridge), and it is a perfectly legitimate choice elsewhere, but it is not the studio's choice here. Do not add `fabric-language-kotlin` as a dependency, do not author `.kt` sources, and do not port existing Java sources to Kotlin opportunistically "while touching them anyway." If a task or reference material assumes Kotlin (a tutorial, a library that's Kotlin-first), translate the approach to Java rather than pulling in the Kotlin bridge.
+
+---
+
 ## Canonical Project Layout
 
 ```
