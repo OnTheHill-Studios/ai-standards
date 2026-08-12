@@ -386,6 +386,18 @@ Equivalent in spirit to the Unity standard's Asset Safety section — these are 
 
 ---
 
+## Licensing & Attribution
+
+- **License: MIT, always.** Every Fabric mod ships the `LICENSE` file called out in Canonical Project Layout, containing the standard MIT text with a copyright line naming the studio (or the appropriate individual, if applicable) and the current year. This is the studio default for every Minecraft mod project — not GPL, not Apache, not "All Rights Reserved," and not an empty/missing `LICENSE` file.
+
+- **A mod that is a modern-version port or continuation of an older mod MUST credit the original creator and original mod, on the landing page/README, plus anywhere else legally applicable.**
+  - The credit must be visible on the README/landing page itself, near the top (a short "Original Mod" / "Credits" line, e.g. `Based on [OriginalModName](link) by OriginalAuthor`) — not buried in a changelog, a code comment, or a footer nobody scrolls to.
+  - Also credit the original in the port's own description wherever it's listed — `fabric.mod.json`'s `description` field and any distribution-platform listing (Modrinth, CurseForge, etc.) — since a player finding the mod through a platform listing may never open the README at all.
+  - "Wherever legally applicable" depends on the **original mod's own license**, and a README credit line alone is not automatically sufficient once the port reuses any of the original's actual source, assets, or textures rather than being a from-scratch reimplementation. Check what the original's license actually requires before assuming a courtesy credit covers it — e.g. Apache-2.0 requires preserving retained license headers and `NOTICE` content, MIT requires keeping the copyright/permission notice with any substantial reused portion, and a CC-BY-licensed asset requires attribution wherever that asset is distributed, not just in the README.
+  - **If the original mod's license is unknown, unclear, or proprietary/all-rights-reserved, do not treat porting as self-evidently permitted.** That's a legal question, not an implementation detail to resolve silently by writing code — flag it to whoever requested the port and confirm the original author was contacted or permission was otherwise obtained, rather than shipping a port on the assumption that crediting the original author is enough to make reusing their (proprietary) source legal.
+
+---
+
 ## General Mod Rules
 
 - Never do expensive work (world scans, pathfinding, file I/O, network calls) synchronously inside `tick()` or a render callback — offload to Fabric's scheduled-task facilities or an async path, and apply the results back on the next tick.

@@ -10,13 +10,50 @@ For the OTH brand color palette, see `brand-standards.md`. For general Java conv
 
 Minecraft's `Screen`/`ClickableWidget` API is inherently imperative — there is no declarative layout format to prefer the way UI Toolkit prefers UXML/USS. The equivalent discipline here is **separating layout/positioning from rendering and from game logic**, so a screen stays readable and its pieces are independently testable/changeable:
 
-- **Layout** — where widgets are positioned and sized. Use Minecraft's layout widgets (`GridWidget`, `DirectionalLayoutWidget`) to compute positions rather than hand-computing every widget's pixel `x`/`y` inline in `init()`. Hand-placed pixel coordinates are acceptable only for a screen with two or three fixed elements where a layout widget would be pure overhead — anything with a repeating or reflowable structure (a list, a grid of slots, a form) must use a layout widget.
+- **Layout** — where widgets are positioned and sized. Use Minecraft's layout widgets (`GridWidget`, `DirectionalLayoutWidget`/`LinearLayout`, `FrameLayout`) to compute positions rather than hand-computing every widget's pixel `x`/`y` inline in `init()`. Hand-placed pixel coordinates are acceptable only for a screen with two or three fixed elements where a layout widget would be pure overhead — anything with a repeating or reflowable structure (a list, a grid of slots, a form, a row of buttons) must use a layout widget. Button rows and other grouped repeating controls default to equal-width buttons and consistent spacing (`LinearLayout` handles this directly) rather than ad hoc per-button sizing — a structured, symmetrical control group, not a visually uneven one.
 - **Rendering** — what gets drawn each frame (`render()` / a widget's own `renderWidget()`). Keep this to drawing calls; it should not contain business logic (state transitions, validation, network calls).
 - **Logic** — state changes, validation, and network calls triggered by widget callbacks (button `onPress`, text field `setChangedListener`, etc.). Keep this in named methods on the `Screen`, not inlined as sprawling anonymous lambdas at the call site once a callback body exceeds a couple of lines.
 
 ### Custom Widgets
 
 A custom interactive element extends `ClickableWidget` (or the more specific base it composes, e.g. `PressableWidget`, `TextFieldWidget`) rather than being hand-assembled from raw `DrawContext` calls scattered inside the owning `Screen`'s `render()`. This keeps the widget reusable across screens and keeps `Screen.render()` from growing into an unmanageable single method as UI complexity increases — the same motivation as UI Toolkit's rule against building `VisualElement` trees imperatively inline.
+
+### Layout Container Semantics: `FrameLayout` Overlays, `LinearLayout` Stacks
+
+Two pitfalls recur when composing a screen from Minecraft's `Layout` tree (`FrameLayout`/`LinearLayout`/`GridWidget`) instead of hand-positioned coordinates. Both compile cleanly and pass a full build — they only show up when the client is actually run, so treat any newly-built `Layout`-tree screen as unverified until visually confirmed on-screen, the same way generated code isn't trusted until its tests actually run.
+
+**Don't add more than one unrelated child to a `FrameLayout`.** `FrameLayout` positions every direct child independently within the *same* full bounds, per that child's own alignment — unlike `LinearLayout`, it never advances a cursor between children. Adding two logically separate pieces of UI (e.g. a title and a button row) as two direct children of the same `FrameLayout` silently superimposes them: nothing errors, because the layout did exactly what it's built to do. This is easy to miss because a single-child convenience call reads identically to a second call that now shares the same space instead of following after it. If a `FrameLayout` slot conceptually needs more than one element, group them into a single `LinearLayout` first and add that one group as the `FrameLayout`'s sole child for that slot.
+
+```java
+// Bad — title and buttonRow both land as direct FrameLayout children and
+// render superimposed; FrameLayout aligns each independently, it doesn't stack.
+band.addChild(titleLabel);
+band.addChild(buttonRow);
+
+// Good — grouped into one LinearLayout first, so the FrameLayout only
+// ever positions a single, self-contained element for this slot.
+LinearLayout group = LinearLayout.vertical();
+group.addChild(titleLabel);
+group.addChild(buttonRow);
+band.addChild(group);
+```
+
+**Call the content's own arrangement pass before handing it to a wrapper that snapshots or measures it** — a scrollable region, or anything else that needs to know child positions/sizes up front. Such a wrapper snapshots its content at the moment it receives it; if that content hasn't had its own layout pass run yet, every child is still sitting at its default (0,0) position, fully overlapping, and the wrapper's snapshot permanently reflects that broken pre-arranged state. A later arrangement pass triggered further up the tree does **not** retroactively fix an already-taken snapshot.
+
+```java
+// Bad — wrapper snapshots content before it has ever been arranged; every
+// child is still at (0,0), fully overlapping, and the snapshot is stuck that way.
+LinearLayout content = buildContentList();
+ScrollableLayout scrollable = new ScrollableLayout(content, width);
+
+// Good — content is positioned first, so the wrapper's snapshot reflects
+// real, non-overlapping positions.
+LinearLayout content = buildContentList();
+content.arrangeElements();
+ScrollableLayout scrollable = new ScrollableLayout(content, width);
+```
+
+Confirming the `Layout` API's classes/methods actually exist (`javap` against the real mod-loader/mappings jar, or equivalent) verifies signatures, not composition semantics — whether a container overlays or stacks children, whether a wrapper snapshots eagerly or reads lazily, isn't visible from a method signature. Confirm those either from a known-working usage example already in the codebase, or by actually rendering the screen.
 
 ---
 
