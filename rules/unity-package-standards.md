@@ -121,6 +121,28 @@ This only kicks in once a package actually has multiple distinct sub-features. A
 
 ---
 
+## License
+
+Every OTH Unity package defaults to a **proprietary** license — not MIT, Apache, or any other open-source license — unless a specific package has been explicitly approved for open release. Every package ships a `LICENSE.md` at its root (see the Canonical Package Layout above) containing:
+
+```
+Copyright (c) [Year] OnTheHill Studios. All rights reserved.
+
+Confidential and Proprietary.
+
+Unauthorized copying of this file, via any medium, is strictly prohibited.
+The source code contained herein is the proprietary property of OnTheHill Studios
+and is intended solely for internal use by authorized employees and contractors.
+```
+
+Fill in `[Year]` with the year the package (or its current copyright-covered revision) was published; the company name is always `OnTheHill Studios`.
+
+In `package.json`, set `"license": "SEE LICENSE IN LICENSE.md"` — the standard npm/UPM convention for pointing at a non-SPDX custom license file, rather than an SPDX identifier like `"MIT"`.
+
+The package `README.md`'s `## License` section should read: "Proprietary — see [LICENSE.md](LICENSE.md). Confidential and proprietary to OnTheHill Studios; not for redistribution." Never leave it as "To be determined."
+
+---
+
 ## Assembly Separation
 
 Four assemblies per package, with one-way dependency direction:
