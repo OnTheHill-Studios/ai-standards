@@ -70,6 +70,7 @@ ai-specs/
 | `ai-specs/standards/rules/java-coding-standards.md` | Java naming, Javadoc, formatting, performance, JUnit test patterns |
 | `ai-specs/standards/rules/fabric-mod-standards.md` | Gradle/Loom project layout, package naming, entrypoints, registries, Mixins, datagen, networking, commands, resource safety, versioning |
 | `ai-specs/standards/rules/minecraft-gui-standards.md` | Custom `Screen`/`ClickableWidget` UI conventions — layout, localization, tooltips/narration, scaling, performance |
+| `ai-specs/standards/rules/minecraft-config-standards.md` | Config GUI is mandatory, GUI reachable via client command + Mod Menu soft dependency, which settings need a command/RCON path, and keeping GUI/CLI/JSON config surfaces in parity |
 
 Then:
 
