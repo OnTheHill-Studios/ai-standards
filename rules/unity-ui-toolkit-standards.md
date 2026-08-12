@@ -141,6 +141,59 @@ Shipping a feature with tooltip text authored but no renderer wired up is treate
 
 ---
 
+## Sliders
+
+Unity's default `Slider` appearance (the raw `.unity-base-slider__tracker` / `.unity-base-slider__dragger` look with no overrides) is an editor-inspector style, not a player-facing one. **It must never ship as-is.** Every `Slider` that reaches a player must be styled with the OTH default slider style below, applied via a scoped parent class per the Overriding Unity's Internal Element Classes rules above.
+
+This default is a floor, not a ceiling — screens are free to further customize color, size, orientation, or add fill/value labels on top of it. What's not allowed is skipping the override entirely and leaving a `Slider` in its unstyled Unity default state.
+
+### OTH default slider style
+
+```uss
+/* Base OTH slider — apply the "oth-slider" class to every player-facing Slider. */
+.oth-slider {
+    height: 32px;
+}
+
+.oth-slider .unity-base-slider__tracker {
+    height: 6px;
+    border-radius: 3px;
+    background-color: #3A3A3A;
+    border-width: 0;
+}
+
+.oth-slider .unity-base-slider__dragger {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background-color: #2A6496;
+    border-width: 0;
+    top: 50%;
+    margin-top: -9px;
+}
+
+.oth-slider .unity-base-slider__dragger:hover {
+    background-color: #3878B4;
+}
+
+.oth-slider .unity-base-slider__dragger:active {
+    background-color: #1E4C74;
+}
+```
+
+```xml
+<!-- Correct — every player-facing slider carries the oth-slider base class,
+     optionally alongside additional screen-specific classes for further customization. -->
+<ui:Slider class="oth-slider" low-value="0" high-value="100" value="50" />
+
+<!-- WRONG — unstyled Unity default slider shipped as-is -->
+<ui:Slider low-value="0" high-value="100" value="50" />
+```
+
+A `Slider` with no `oth-slider` (or further-customized descendant) class applied is treated the same as a missing Tooltip Renderer: an incomplete implementation, not a polish item to pick up later.
+
+---
+
 ## Font Size Standards
 
 Small font sizes are a recurring problem: text that looks fine at design time is unreadable at typical play distance, even with the game window maximized. These minimums apply to all runtime UI Toolkit text (`Label`, `Button`, `TextField`, etc.), measured at a **1080p reference resolution**.
