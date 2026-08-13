@@ -2,7 +2,7 @@
 
 These standards apply to all custom `Screen` and `ClickableWidget` UI in Fabric mod projects. This is the Minecraft/Fabric counterpart to `unity-ui-toolkit-standards.md`. Vanilla Minecraft has no declarative UI markup language (no UXML/USS equivalent) — all UI is constructed in Java code — so several rules below adapt the *intent* of the Unity UI Toolkit standard (separation of layout from logic, mandatory accessibility, minimum readable text, careful performance handling) to a code-only UI model rather than porting its declarative construction rule directly.
 
-For the OTH brand color palette, see `brand-standards.md`. For general Java conventions (naming, Javadoc, formatting), see `java-coding-standards.md`.
+For the OTH brand color palette, see `brand-standards.md`. For general Java conventions (naming, Javadoc, formatting), see `java-coding-standards.md`. For any screen that edits mod settings specifically — per-field and section-wide reset-to-default buttons, tab/authority rules, the Save/Close button pair, dirty-state tracking, and the confirm-on-close prompt — see the Reset Controls, Consolidated GUI, and Save & Close sections of `minecraft-config-standards.md`.
 
 ---
 

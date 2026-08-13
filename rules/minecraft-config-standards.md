@@ -110,9 +110,79 @@ This extends the Multi-Surface State Freshness rule below: switching between tab
 
 ---
 
+## Reset Controls: Per-Field and Section-Wide
+
+Every config field exposed in the GUI ships with an adjacent **reset-to-default** control, and every tab/section of the consolidated screen (see Consolidated GUI above) additionally ships one **section-wide reset** control that reverts every field on that tab back to its default in a single action. Neither is optional polish — a config screen that lets a player change a value but gives them no way to discover or recover its original value is an incomplete implementation, the same category of gap as shipping no config GUI at all (see Core Requirement above).
+
+- **Every field needs a defined default, not just a getter/setter.** Add a `defaultValue()` (or equivalent) alongside the getter/setter pair the Core Principle section below already requires — a reset button has nothing to reset to without one. Define it once on the config object so the GUI's per-field reset, the section-wide reset, and JSON-load fallback-on-missing-key all read the same constant rather than each hardcoding their own copy of "what counts as default."
+- **Per-field reset only edits the screen's pending state, not a save.** Clicking a field's reset button sets that control back to the field's default value in the currently-open screen, exactly as if the player had typed/toggled it there themselves — it does not write through to disk or to the server on its own. It participates in the screen's normal Save flow like any other edit (see Apply Atomically below).
+- **Section-wide reset touches every field visible on that tab, and only that tab.** A "Reset All" on the client tab reverts client-authoritative fields; the equivalent control on the admin tab reverts only server-authoritative fields on that tab. A section-wide reset must never reach across tabs — that's the same tab/authority-line violation the Consolidated GUI section above already prohibits for individual field placement.
+- **Admin-tab resets are still writes, and follow the same authority rules as any other admin-tab edit.** A non-op viewer sees the admin tab's controls — including its reset buttons — disabled/greyed-out under the same three-case rule Consolidated GUI describes above; a section-wide reset on the admin tab, once saved, goes out through the same op-gated `-admin` command/payload path a normal field edit would, never as a silent local write.
+- **Both reset actions are undoable up to the next Save.** Since reset only edits in-screen pending state (see above), a player who resets a field or an entire section by mistake can still back out by navigating away without saving, the same as any other unsaved edit.
+
+```java
+// Per-field row: label, control, and an adjacent reset button that
+// reverts only this field's pending edit to its default.
+LinearLayout row = LinearLayout.horizontal();
+row.addChild(fieldLabel);
+row.addChild(fieldControl);
+row.addChild(ButtonWidget.builder(
+    Text.translatable("gui.mymod.reset_field"),
+    button -> fieldControl.setValue(MyModConfig.SPAWN_RATE.defaultValue())
+).build());
+
+// Section-wide reset: reverts every field on the currently-active tab's
+// pending state, not the whole config object across both tabs.
+ButtonWidget.builder(
+    Text.translatable("gui.mymod.reset_section"),
+    button -> currentTab.getFields().forEach(f -> f.setValue(f.defaultValue()))
+).build();
+```
+
+---
+
+## Save & Close: Dirty-State Tracking and Confirm-on-Close
+
+The consolidated screen's button row places **Save** immediately next to **Close** — per the equal-width/consistent-spacing button-row default in `minecraft-gui-standards.md` — never separated across the screen or hidden behind a different control, since they're the two most common ways a player ends the screen.
+
+- **Track a dirty flag** — true the moment any field's pending value differs from its last-saved (client tab) or last-synced-confirmed (admin tab, see Consolidated GUI above) value, false immediately after a successful Save, and false again if a reset control (see Reset Controls above) brings every field back to matching that same baseline. Compare against the actual last-saved/last-synced value, not the field's default — resetting a field to its default does not by itself clear the dirty flag unless the last-saved value happened to equal that default too.
+- **Intercept Close when dirty.** Close covers every path back to the parent screen — the screen's own close button, Escape, and any other UI element that would exit the screen. If the dirty flag is set at the moment Close is triggered, do not close immediately; open a confirmation prompt instead. Never silently discard unsaved edits, and never silently save on the player's behalf without asking — both are surprising, unrecoverable-feeling behavior from the player's side.
+- **The confirmation prompt offers exactly three actions, no more and no fewer:**
+  - **"Save and Close"** — runs the same Save path the Save button uses (per-tab routing to the client file vs. the admin command/payload, per Consolidated GUI above), then closes the screen once that save completes or is acknowledged.
+  - **"Close without Saving"** — discards all pending edits and closes without writing anything.
+  - **An "X"/cancel in the corner** — dismisses the prompt and returns to the still-open config screen with every pending edit intact. This is not a third destructive choice sitting alongside the other two; it's "never mind," and must not itself close the screen or touch any field.
+- **If the dirty flag is false, Close exits immediately with no prompt.** A confirm-on-close prompt on an unmodified screen is the same confirmation-fatigue anti-pattern as an overused warning dialog — it trains players to click through prompts without reading them. Reserve the prompt for when there is actually something the player could lose.
+- **The prompt is itself subject to the same GUI rules as any other screen** — translatable text, tooltips/narration, and GUI-scale readability all apply (see `minecraft-gui-standards.md`). It is not an exempt system dialog just because it's short-lived.
+
+```java
+// Dirty tracking: compare against last-saved/last-synced baseline, not default.
+private boolean isDirty()
+{
+    return !currentPendingValues().equals(this.lastSavedValues);
+}
+
+@Override
+public void close()
+{
+    if (isDirty())
+    {
+        // Opens a confirm screen; does NOT close this screen yet.
+        this.client.setScreen(new ConfirmSaveScreen(this,
+            this::saveThenClose,      // "Save and Close"
+            this::discardAndClose,    // "Close without Saving"
+            () -> this.client.setScreen(this) // "X" — return here, nothing changed
+        ));
+        return;
+    }
+    super.close();
+}
+```
+
+---
+
 ## Core Principle: No Field Reachable From Only One Surface
 
-A mod's config typically has three surfaces once the above is implemented: the GUI screen (on the correct tab per its client/server classification), a command (under the correct root — `<modid>` or `<modid>-admin` — per that same classification), and the on-disk JSON file. No field may be reachable from only one of them. If a value can be hand-edited in JSON but has no equivalent GUI control, or is settable from the GUI but has no command path despite being an important/frequently-adjusted setting (see CLI section above), treat that as a bug, not a partial feature. At minimum, every field needs: a getter, a setter, a GUI control on the correct tab, a command path under the correct root (for fields the CLI section above says need one), and validation enforced in exactly one shared place every surface calls into.
+A mod's config typically has three surfaces once the above is implemented: the GUI screen (on the correct tab per its client/server classification), a command (under the correct root — `<modid>` or `<modid>-admin` — per that same classification), and the on-disk JSON file. No field may be reachable from only one of them. If a value can be hand-edited in JSON but has no equivalent GUI control, or is settable from the GUI but has no command path despite being an important/frequently-adjusted setting (see CLI section above), treat that as a bug, not a partial feature. At minimum, every field needs: a getter, a setter, a defined default value (see Reset Controls above), a GUI control on the correct tab with its own reset-to-default button, a command path under the correct root (for fields the CLI section above says need one), and validation enforced in exactly one shared place every surface calls into.
 
 Audit parity field-by-field, not surface-by-surface — "does field X have a getter, a setter, a GUI control, and a command path" catches drift that "does the screen look complete" does not.
 
@@ -157,6 +227,8 @@ For any config field, before calling it done:
 - [ ] The field has been explicitly classified as client-authoritative or server-authoritative
 - [ ] Getter and setter both exist on the shared config object
 - [ ] Reachable and settable from the in-game config GUI, on the tab matching its classification (never mixed onto the other tab)
+- [ ] The field has a defined default value (`defaultValue()` or equivalent), read by the GUI's per-field reset, the tab's section-wide reset, and JSON-load fallback alike — not three separate hardcoded copies
+- [ ] The field's GUI control has an adjacent reset-to-default button, and the field is included in its tab's section-wide "Reset All" control
 - [ ] If it's among the most important/likely-to-be-adjusted settings: reachable and settable from a command under the root matching its classification (`/<modid>` for client-authoritative, `/<modid>-admin` for server-authoritative — and therefore RCON for the latter)
 - [ ] No server-effecting command is registered under the bare `/<modid>` root
 - [ ] `/<modid> gui` opens the consolidated screen on the client tab; `/<modid>-admin gui` opens the same screen on the admin tab
@@ -175,3 +247,8 @@ For any config field, before calling it done:
 - [ ] If the config object has side-effecting fields, a test proves this field's change does NOT trigger side effects reserved for other fields
 - [ ] If config is split across multiple GUI screens/tabs, each independently re-fetches current confirmed state rather than trusting another surface's in-memory value
 - [ ] A deliberate choice was made (and documented) on whether this field's `-admin` command is operator-gated — the `-admin` root itself does not gate permission
+- [ ] The config screen's Save button sits immediately next to its Close button, not separated or hidden behind another control
+- [ ] The screen tracks a dirty flag against the last-saved/last-synced baseline (not the default), cleared on successful Save and on a reset that restores that same baseline
+- [ ] Closing the screen while dirty (close button, Escape, or any other exit path) opens a confirm prompt instead of closing immediately
+- [ ] The confirm prompt offers exactly "Save and Close," "Close without Saving," and an "X"/cancel that returns to the still-open screen with pending edits intact — no silent save, no silent discard
+- [ ] Closing the screen while not dirty exits immediately with no confirm prompt
