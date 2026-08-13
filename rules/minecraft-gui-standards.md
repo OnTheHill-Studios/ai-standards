@@ -118,6 +118,32 @@ protected void addScreenNarrations(NarrationMessageBuilder builder)
 
 ---
 
+## Color Configuration Fields
+
+Any config field where the player sets a color value — a hex string, RGB/HSV sliders, a dye/named-color dropdown — must be paired with a live visual swatch showing the color currently configured, not just the raw value. A player should never have to mentally decode `#3A6EA5` or three slider numbers to know what color they're about to apply.
+
+- The swatch updates immediately as the field changes (each keystroke, each slider drag) — not only after the field loses focus or the screen is saved.
+- A small filled rectangle rendered next to the field (a plain `DrawContext.fill(...)` call in the owning widget's `renderWidget()`, or a dedicated tiny `ClickableWidget`) is the default. Tinting the field's own text/border the configured color is an acceptable substitute only when a separate swatch element doesn't fit the row (e.g. a compact dropdown of named colors).
+- Applies to every color-bearing setting, not just a screen whose sole purpose is color picking — chat/text colors, particle or beam colors, HUD accent colors, waypoint colors, and similar all qualify.
+
+```java
+// Bad — hex text field with no visual representation; the player can't tell
+// what "#3A6EA5" looks like without rendering it themselves.
+this.addDrawableChild(new TextFieldWidget(
+    textRenderer, x, y, 100, 20, Text.translatable("config.mymod.beam_color")));
+
+// Good — the field's listener updates a swatch alongside it on every edit.
+TextFieldWidget hexField = new TextFieldWidget(
+    textRenderer, x, y, 100, 20, Text.translatable("config.mymod.beam_color"));
+hexField.setChangedListener(value -> {
+    this.beamColor = parseHexColor(value);
+    // swatch is a small ClickableWidget/DrawContext.fill() next to hexField,
+    // repainted with the new color on the very next frame.
+});
+```
+
+---
+
 ## Scaling & Readability
 
 Minecraft's GUI scale (`Options.guiScale`, Auto/1x–4x, and beyond on high-DPI displays) is entirely player-controlled and changes the effective pixel density the UI renders at — there is no single "reference resolution" the way Unity UI Toolkit's 1080p reference makes sense for. The equivalent discipline:

@@ -194,6 +194,33 @@ A `Slider` with no `oth-slider` (or further-customized descendant) class applied
 
 ---
 
+## Color Fields
+
+Any player-facing setting where a color is configured — a hex text field, RGB/HSV sliders, a color picker — must render a live preview swatch alongside it. UI Toolkit's `ColorField` control lives in `UnityEditor.UIElements` and is Editor-only; it is not available at runtime, so player-facing settings UI needs an explicitly authored swatch element rather than assuming a built-in picker already supplies one.
+
+- Use a small `VisualElement` (e.g. `class="oth-color-swatch"`, a fixed-size box with `border-radius` for a circular chip) whose `style.backgroundColor` is bound to the current value.
+- Update the swatch on every change event (`RegisterValueChangedCallback`), not only when the player confirms or closes the screen — the player is picking a color and needs to see the result as they adjust it, the same immediacy the Sliders section above requires for value feedback.
+- A swatch is the default; tinting a label's own text color is an acceptable substitute only when no separate swatch element fits the row (e.g. a dense settings list).
+
+```csharp
+// Bad — three sliders for R/G/B with no visual feedback of the resulting color.
+root.Q<Slider>("red-slider").RegisterValueChangedCallback(OnColorChanged);
+root.Q<Slider>("green-slider").RegisterValueChangedCallback(OnColorChanged);
+root.Q<Slider>("blue-slider").RegisterValueChangedCallback(OnColorChanged);
+
+// Good — every change repaints a bound swatch, not just the underlying value.
+VisualElement swatch = root.Q<VisualElement>("color-swatch");
+
+void OnColorChanged(ChangeEvent<float> evt)
+{
+    var color = new Color(redSlider.value, greenSlider.value, blueSlider.value);
+    swatch.style.backgroundColor = color;
+    ApplyColorSetting(color);
+}
+```
+
+---
+
 ## Font Size Standards
 
 Small font sizes are a recurring problem: text that looks fine at design time is unreadable at typical play distance, even with the game window maximized. These minimums apply to all runtime UI Toolkit text (`Label`, `Button`, `TextField`, etc.), measured at a **1080p reference resolution**.
