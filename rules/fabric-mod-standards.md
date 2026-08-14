@@ -19,6 +19,8 @@ Write Fabric mods in **Java**, per `java-coding-standards.md` — not Kotlin. Ko
 ├── settings.gradle
 ├── LICENSE
 ├── README.md
+├── docs/
+│   └── images/                            ← README/wiki screenshots, banners, diagrams, logo copy (never under src/)
 ├── src/
 │   ├── main/
 │   │   ├── java/com/onthehill/<modid>/
@@ -54,6 +56,36 @@ Write Fabric mods in **Java**, per `java-coding-standards.md` — not Kotlin. Ko
 ```
 
 A mod with no dedicated server-only logic omits `src/server/` entirely — most mods only need `main` (common, runs on both physical sides) and `client`.
+
+A mod with documentation images (README screenshots, banners, wiki diagrams, a duplicated logo) adds the `docs/images/` folder shown above — see "Documentation Assets & Icons" below.
+
+---
+
+## Documentation Assets & Icons
+
+Images used for documentation — README screenshots, banners, wiki diagrams, a logo reused outside the built jar — do not belong under `src/main/resources/`. Everything in that tree (including `assets/<modid>/`) is a build input Loom packs straight into the jar; documentation images have no reason to ship inside the mod artifact and inflate it for no purpose.
+
+Store them in the top-level `docs/images/` folder shown in the Canonical Project Layout above, outside every source set:
+
+```
+<modid>/
+├── docs/
+│   └── images/            ← README/wiki screenshots, banners, diagrams, logo copy
+├── README.md
+├── src/
+│   └── main/resources/assets/<modid>/   ← in-jar assets only (icon.png, textures, lang, models, sounds)
+```
+
+If the mod's logo (`assets/<modid>/icon.png`) is also needed in documentation (README badge, wiki header), **duplicate it** into `docs/images/` rather than pointing documentation at the in-jar path — `src/main/resources/` is a build input, not a stable public path, and a README is typically rendered somewhere outside the built artifact entirely (GitHub, a wiki) where that path won't resolve. Keep the duplicate in sync by hand when the logo changes; nothing in this pipeline automates it.
+
+### `icon.png` Sizing
+
+Fabric Loader does not hard-enforce a resolution for `fabric.mod.json`'s `icon` field, but:
+
+- The image **must be square** — a non-square icon gets distorted or cropped in the mod menu.
+- **128×128** is the studio default, matching Fabric's own example mod — use it unless a specific mod has a concrete reason to deviate.
+- `icon` may instead be an object mapping sizes to paths (e.g. `{"16": "assets/<modid>/icon-16.png", "128": "assets/<modid>/icon-128.png"}`) if a mod needs multiple resolutions for different UI contexts. Default to the single 128×128 file unless a real need for multiple sizes comes up — don't add the extra files speculatively.
+- Distribution platforms (Modrinth, CurseForge) have their own separate icon-upload requirements for their site listings (often larger, e.g. 512×512) — those are independent of the in-jar `icon.png` and outside this pipeline's scope.
 
 ---
 
