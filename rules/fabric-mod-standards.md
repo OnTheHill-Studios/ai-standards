@@ -376,6 +376,63 @@ Equivalent in spirit to the Unity standard's Asset Safety section — these are 
 - **`fabric.mod.json` `id` must never change after the mod has shipped** — it is the mod's permanent identity for dependency resolution, save-compatibility checks, and other mods declaring a dependency on this one. Treat a rename the same way the Unity package standard treats a public component rename: a breaking, major-version-only change, and avoid it if at all possible.
 - **Registry identifier paths (block/item/entity IDs) must never change after shipping** to a version players have saved worlds with — a changed ID orphans existing world data (placed blocks, held items) the same way a renamed `IComponentData` orphans a baked subscene. If a rename is truly necessary, ship it with a `FabricLoader`-registered ID-remap/migration, not a silent rename.
 
+### `pack.mcmeta` Above Format 64 Requires `min_format`/`max_format`
+
+`pack.mcmeta`'s `pack` object supports two ways of declaring compatibility: the legacy single-integer `pack_format`, and the newer `min_format`/`max_format` pair, which declare a *range* the pack supports instead of one exact number. Either field can be a plain integer or a `[major, minor]` two-element array — Minecraft's pack-format numbering gained a minor/sub-version component in recent versions because rapid snapshot churn made a single integer too coarse to express partial compatibility. This is verified directly against the vanilla Minecraft 26.2 jar (`minecraft-common-deobf-26.2.jar`, e.g. `data/minecraft/datapacks/trade_rebalance/pack.mcmeta`) — Mojang's own bundled datapacks use this exact shape:
+
+```json
+{
+  "pack": {
+    "description": { "translate": "dataPack.trade_rebalance.description" },
+    "max_format": 107,
+    "min_format": [107, 1]
+  }
+}
+```
+
+The enforcement point is Minecraft/Fabric's pack-metadata parser (`ResourceMetadata`, surfaced through `fabric-resource-loader-v1`'s `ModNioPackResources.getMetadataSection`), which requires `min_format`/`max_format` once `pack_format` exceeds **64**. Below that threshold, a bare `pack_format` is still accepted. Above it, an omission throws `JsonParseException: Pack declares support for version newer than 64, but is missing mandatory fields min_format and max_format` every time pack metadata is read (options screen, pack-selection screen, any resource reload) — non-fatal (the game falls back to a default pack type), but it spams the log continuously, and it is a real, observed bug: it fired in `hide-my-hud`'s own `pack.mcmeta` (`pack_format: 89`, no min/max) on every resource reload in a real playtest.
+
+Any mod-bundled `pack.mcmeta` (or `data/<modid>/datapacks/*/pack.mcmeta` for a built-in datapack) with `pack_format` above 64 MUST also declare `min_format` and `max_format`. Since studio mods rebuild per targeted Minecraft version rather than shipping one jar across a version range, the default is to pin all three fields to the same value — only widen the range deliberately, with a comment explaining why in the mod's own docs (JSON itself has no comments), if the mod is intentionally built to run unmodified across multiple pack-format versions.
+
+```json
+// Bad — pack_format is above 64 with no min_format/max_format; every pack
+// metadata read (options screen, pack selection, resource reload) throws
+// JsonParseException in the log.
+{
+  "pack": {
+    "description": "My Mod",
+    "pack_format": 89
+  }
+}
+```
+
+```json
+// Good — pinned to a single supported format, the default case for a mod
+// that rebuilds per targeted Minecraft version.
+{
+  "pack": {
+    "description": "My Mod",
+    "pack_format": 89,
+    "min_format": 89,
+    "max_format": 89
+  }
+}
+```
+
+```json
+// Good — a deliberate range, only when the mod is intentionally built to
+// run unmodified across multiple pack-format versions; document why in the
+// mod's own docs, since JSON has no comments to carry that reasoning here.
+{
+  "pack": {
+    "description": "My Mod",
+    "pack_format": 89,
+    "min_format": [89, 0],
+    "max_format": [92, 3]
+  }
+}
+```
+
 ---
 
 ## Versioning
@@ -405,5 +462,7 @@ Equivalent in spirit to the Unity standard's Asset Safety section — these are 
 - Before implementing against any Fabric API / Minecraft mapped API, verify the signature against the exact Minecraft + Fabric API version pinned in `gradle.properties` — Yarn mappings and Fabric API surface both change between Minecraft versions, and training data may be stale, exactly as the Unity standard warns for Unity API versions.
 
   **When there is no public documentation to check against** — a very recent Minecraft version, a mapping set with no published changelog, an API that changed shape entirely rather than just moving — do not fall back on "how this API usually looks" from prior familiarity. Verify directly against the dependency jars already sitting in the local Gradle cache: run `javap -p` on the mapped/deobfuscated jar under `~/.gradle/caches/fabric-loom/...` (the Loom cache path for the project's configured mappings), or unzip a library's `-sources.jar` from `~/.gradle/caches/modules-2/...` when one is cached. Real examples this technique catches that guessing from training data would not: `GuiGraphics` being renamed, `Minecraft.setScreen` being renamed to `setScreenAndShow` with no plain getter left for the current screen, and `GameProfile.getName()` becoming `GameProfile.name()` once the type became a `record`. Each produces code that reads as plausible and compiles against nothing that exists — the only way to catch it before a build failure is to check the actual jar.
+
+  **The same hazard shows up outside Java entirely, in schema/format details that changed shape across MC versions with no compile-time signal at all.** `pack.mcmeta`'s `min_format`/`max_format` requirement above pack format 64 (see "`pack.mcmeta` Above Format 64 Requires `min_format`/`max_format`" under Resource & Data Safety) is a concrete example: it's JSON, so a stale example with a bare `pack_format` never fails to compile — the only way to catch it is to check the real `pack.mcmeta` shipped in the target version's jar (`unzip -p <deobf-jar> "data/minecraft/datapacks/*/pack.mcmeta"`) rather than trusting an older `pack_format`-only example.
 
   **A stricter, more dangerous variant of this same hazard exists: a member that still compiles, still runs, and still returns a plausible-looking value, but has quietly stopped reflecting real state for a networked player.** This produces no build failure and no runtime exception at all — only silently wrong behavior. Minecraft 1.21.2's replacement of ad-hoc per-tick player-input/collision fields (`LivingEntity#jumping`/`isJumping()`, `LivingEntity#xxa`/`yya`/`zza`, `Entity#horizontalCollision` and its siblings) with the `Input` record (`ServerPlayer#getLastClientInput()`) is a concrete, jar-verified example: those legacy members still exist, unrenamed and undeprecated, but stopped being populated for a real `ServerPlayer` — see `minecraft-version-api-drift.md` for the full member-by-member findings and verification trail. **Before relying on any `Entity`/`LivingEntity`/`Player` field or boolean-returning method for gating logic — movement, input, or collision — verify it is actually live-tested in a running client/server for the target Minecraft version.** "It compiles and the name sounds right" is not verification for this class of bug; when no changelog covers the specific member, trace with `javap -p`/`javap -c` not just whether the field exists but which method actually writes to it, and whether that method still runs in the code path that handles a real networked player.
