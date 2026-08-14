@@ -227,6 +227,7 @@ For any config field, before calling it done:
 - [ ] The field has been explicitly classified as client-authoritative or server-authoritative
 - [ ] Getter and setter both exist on the shared config object
 - [ ] Reachable and settable from the in-game config GUI, on the tab matching its classification (never mixed onto the other tab)
+- [ ] The field's label has a tooltip stating its description plus its exact on-disk JSON key name, and (if it has a meaningful unit) its input control has a separate tooltip stating that unit — see Config Field Tooltips in `minecraft-gui-standards.md`
 - [ ] The field has a defined default value (`defaultValue()` or equivalent), read by the GUI's per-field reset, the tab's section-wide reset, and JSON-load fallback alike — not three separate hardcoded copies
 - [ ] The field's GUI control has an adjacent reset-to-default button, and the field is included in its tab's section-wide "Reset All" control
 - [ ] If it's among the most important/likely-to-be-adjusted settings: reachable and settable from a command under the root matching its classification (`/<modid>` for client-authoritative, `/<modid>-admin` for server-authoritative — and therefore RCON for the latter)

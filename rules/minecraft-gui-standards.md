@@ -100,6 +100,31 @@ Unlike Unity UI Toolkit (which ships no runtime tooltip renderer at all, requiri
 - **Abbreviated or symbolic UI text** — same rule as the Unity standard: any abbreviated unit/measurement shown in the UI must have a tooltip spelling out the full meaning.
 - Tooltips are **not required** for a clearly-labeled text button whose translatable label already states its full action, or for purely decorative background elements.
 
+### Config Field Tooltips: Label Describes, Input Field States Units
+
+Every config field row in a settings/config `Screen` (see `minecraft-config-standards.md`) carries **two separate tooltips**, attached to two separate widgets — not one combined tooltip hung on the row as a whole:
+
+- **Hovering the field's label** shows a tooltip giving the plain-language description of what the setting controls, followed by the exact key name that field corresponds to in the on-disk JSON file. A player (or a mod-pack author cross-referencing the JSON) must be able to hover any label and immediately know both *what it does* and *what to type/grep for* in the config file — never one without the other.
+- **Hovering the field's input control** (the slider, text field, number box, etc. — not its label) shows a tooltip stating the unit the field's value is expressed in (ticks, seconds, blocks, percent, and so on). If a field is genuinely unitless (a boolean toggle, an enum/dropdown, a free-text name), no units tooltip is required on the input — do not invent a unit that doesn't apply just to satisfy this rule.
+
+Both tooltips are real player-facing text and follow the same localization rule as everything else in this document — `Text.translatable(...)` with a lang key, never a hardcoded literal (see Text & Localization above). The JSON key name itself is not translated (it's a literal identifier, not prose), but the surrounding description text around it is.
+
+```java
+// Label tooltip: description + exact JSON key, as one translatable string
+// (the key is interpolated as a %s argument, not concatenated as a literal).
+fieldLabel.setTooltip(Tooltip.of(
+    Text.translatable("config.mymod.spawn_rate.label_tooltip", "spawnRate")));
+// lang: "config.mymod.spawn_rate.label_tooltip":
+//   "How often this mob spawns, relative to vanilla spawn weight. JSON key: %s"
+
+// Input-field tooltip: units only, attached to the control itself, not the label.
+spawnRateSlider.setTooltip(Tooltip.of(
+    Text.translatable("config.mymod.spawn_rate.unit_tooltip")));
+// lang: "config.mymod.spawn_rate.unit_tooltip": "Percent (0-100)"
+```
+
+This is additive to, not a replacement for, the general tooltip rule above (icon-only controls, abbreviated text still need their own tooltips per "When Tooltips Are Required") — a config field row can end up with a label tooltip, an input-units tooltip, and (if the control is itself icon-only or abbreviated) a third tooltip layered from that general rule. Each covers a distinct question — what does this do, what key is it, what unit is it in — and collapsing them into a single tooltip on one widget loses the ability to answer just one of those questions without reading all three.
+
 ### Narration Is Not Optional
 
 Every custom `Screen` must override `appendClickableNarrations` (or otherwise ensure its widgets participate in the default narration builder) so the built-in narrator announces the screen's title and each widget's purpose — this is Minecraft's accessibility feature and is on by default for many players, not an opt-in add-on. A screen that adds custom widgets without narration support is an incomplete implementation, exactly as the Unity standard treats a tooltip-authored-but-unrendered screen as incomplete, not a polish item.
@@ -139,6 +164,42 @@ hexField.setChangedListener(value -> {
     this.beamColor = parseHexColor(value);
     // swatch is a small ClickableWidget/DrawContext.fill() next to hexField,
     // repainted with the new color on the very next frame.
+});
+```
+
+---
+
+## Item ID Input Fields
+
+Any GUI text field that asks the player to type an item ID — a `minecraft:stone`-style identifier, whether targeting `Registries.ITEM` or a modded registry — must offer live autocomplete/suggestions as the player types, matching the assistance players already get from Minecraft's own in-game command line. Vanilla's chat/command input is never a bare text field for this case: typing an item argument (`/give`, `/summon`, loot table and predicate commands, etc.) drives a filtered suggestion popup as you type, built on `net.minecraft.client.gui.screen.CommandSuggestor` (the same class backing `ChatScreen` and `CommandBlockScreen`). A raw `TextFieldWidget` with no suggestion list is a regression from that baseline — it forces the player to already know, and spell exactly right, a namespaced registry ID with zero help, when the game itself doesn't require that anywhere else an ID is typed.
+
+- Drive the field from `CommandSuggestor` (or an equivalent suggestion-popup widget if the target Minecraft/Fabric version's class differs — confirm the exact constructor/API against the project's actual mappings jar rather than assuming it matches another version, the same caution as the `Layout` API note above) rather than hand-rolling a dropdown from scratch.
+- Suggestions must filter case-insensitively and match on both the bare path (`stone`) and the full id (`minecraft:stone`), since the player may type either.
+- Rebuild/filter the suggestion list from the *live* registry (`Registries.ITEM.getIds()`, or the relevant modded registry) rather than a hardcoded/baked-in list — modded and custom items must surface exactly like vanilla ones, and a static list goes stale the moment a new item is registered.
+- The popup must be navigable and dismissible the same way the command line's is: selectable by click or Tab, dismissible with Escape, and updating on every keystroke — not only once the field loses focus.
+- Applies anywhere a player types an item id in a custom screen — recipe editors, loot table/config editors, filter/whitelist fields, give-item debug tools, and similar — not just command-block-style screens.
+
+```java
+// Bad — plain text field, no assistance; the player must already know the
+// exact namespaced id with zero help, unlike typing an item id anywhere
+// in vanilla's own command line.
+TextFieldWidget itemIdField = new TextFieldWidget(
+    textRenderer, x, y, 120, 20, Text.translatable("gui.mymod.item_id"));
+this.addDrawableChild(itemIdField);
+
+// Good — CommandSuggestor drives the same live, filtered suggestion popup
+// the player already sees typing an item id at the chat/command line.
+TextFieldWidget itemIdField = new TextFieldWidget(
+    textRenderer, x, y, 120, 20, Text.translatable("gui.mymod.item_id"));
+this.addDrawableChild(itemIdField);
+
+CommandSuggestor suggestor = new CommandSuggestor(
+    client, this, itemIdField, textRenderer, /* isChatSuggestor */ false,
+    /* slash-optional */ false, 0, 7, /* aboveOtherWidgets */ true, Formatting.GRAY);
+suggestor.refresh();
+itemIdField.setChangedListener(value -> {
+    suggestor.setWindowActive(!value.isEmpty());
+    suggestor.refresh();
 });
 ```
 
