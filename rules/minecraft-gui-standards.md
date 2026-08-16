@@ -55,6 +55,46 @@ ScrollableLayout scrollable = new ScrollableLayout(content, width);
 
 Confirming the `Layout` API's classes/methods actually exist (`javap` against the real mod-loader/mappings jar, or equivalent) verifies signatures, not composition semantics — whether a container overlays or stacks children, whether a wrapper snapshots eagerly or reads lazily, isn't visible from a method signature. Confirm those either from a known-working usage example already in the codebase, or by actually rendering the screen.
 
+### Independent Group Centering, Not Shared-Tree Centering
+
+> Discovered as a fix for a real reported bug (buttons visibly shifting position when switching tabs) in a sibling mod already following this standard. This extends the Layout Container Semantics guidance above rather than replacing it — that guidance covers a single `Layout` tree's internal composition; this covers screens built from *multiple* logically-separate trees.
+
+When a screen has multiple logically-separate row groups — a tab row, a scrollable content region, a bottom button row — each group must be positioned independently against `this.width / 2` (or the relevant axis midpoint for vertical grouping), never assembled as children of one combined `Layout` whose overall computed size then determines a single shared offset for all of them.
+
+A shared-tree approach computes one bounding size for the whole combined tree and centers that tree as a unit; every group inside it is positioned relative to that shared offset, not to the screen's actual midpoint. The moment any one group's content changes size — a tab switch that swaps in a wider/narrower content panel, a scrollable region gaining or losing rows — the combined tree's overall size changes, its shared offset shifts, and *every other group* visibly moves even though nothing about those other groups changed. This reads as a layout bug to the player (buttons that "jump" when switching tabs) even though nothing is technically broken — the layout did exactly what a shared centered tree does.
+
+```java
+// Bad — tabRow, content, and buttonRow are all children of one combined
+// LinearLayout; the whole group is centered as a unit. Switching tabs
+// changes content's width, which shifts the combined tree's centered
+// offset, which visibly moves tabRow and buttonRow even though neither
+// of them changed.
+LinearLayout combined = LinearLayout.vertical();
+combined.add(tabRow);
+combined.add(content);
+combined.add(buttonRow);
+combined.arrangeElements();
+FrameLayout.centerInRectangle(combined, 0, 0, this.width, this.height);
+
+// Good — each group is positioned independently against the screen's own
+// midpoint. Content resizing on a tab switch only ever affects content's
+// own position; tabRow and buttonRow are computed from this.width / 2
+// directly and never move.
+tabRow.arrangeElements();
+FrameLayout.centerHorizontally(tabRow, this.width);
+tabRow.setY(TAB_ROW_Y);
+
+content.arrangeElements();
+FrameLayout.centerHorizontally(content, this.width);
+content.setY(CONTENT_Y);
+
+buttonRow.arrangeElements();
+FrameLayout.centerHorizontally(buttonRow, this.width);
+buttonRow.setY(this.height - BUTTON_ROW_MARGIN);
+```
+
+This is additive to the Layout Container Semantics rules above, not a replacement — a single group's *internal* composition (one `FrameLayout` slot per logical piece, content arranged before being wrapped) still applies to each group individually; this rule is about how the groups relate to each other and to the screen.
+
 ---
 
 ## Margins, Spacing & Responsive Layout
@@ -67,6 +107,40 @@ Every custom screen must reserve a fair outer margin and consistent inter-elemen
 - **Inter-widget spacing:** minimum 4px between adjacent controls in the same row/column; step up to 8px between logically distinct groups (e.g. between a block of field rows and the button row beneath it) so grouping reads clearly without needing an explicit divider line. Set this once per layout via `LinearLayout.spacing(int)` rather than manually offsetting each child's position by hand.
 - **Button height:** never below Minecraft's own default `ButtonWidget` height (20px). Shrinking button height to cram more rows onto the screen is the same anti-pattern the Scaling & Readability section already prohibits for text, and it degrades click-target size along with readability.
 - **Button row width:** buttons in the same row default to equal width with consistent spacing between them (`LinearLayout` handles this directly — see Construction Method above), not ad hoc per-button sizing based on label length. A ragged, unevenly-sized button row reads as unfinished.
+
+### Fixed Pixel-Width Columns for Repeating Field Rows
+
+> Discovered as a fix for a real reported bug (misaligned columns) in a sibling mod already following this standard. This extends the Margins & Spacing rules above rather than replacing them — the "Button row width" rule above solves equal-width sizing *within* one row; this rule solves alignment *across* many rows stacked vertically, which equal-width row sizing alone does not address.
+
+A settings screen with multiple field rows (label + control + reset button, etc.) must define its column widths as named constants — e.g. `ROW_WIDTH`, `LABEL_WIDTH`, `CONTROL_WIDTH`, `RESET_WIDTH` — and apply them uniformly to every row via explicit `.bounds(x, y, w, h)` calls or fixed-width widget constructors, rather than letting each widget size itself naturally from its label text.
+
+Each field row is typically built independently (its own `LinearLayout.horizontal()` or hand-placed widgets), so there is no single parent container forcing consistent widths across rows the way `LinearLayout` forces consistent widths *within* a row. Left to size naturally, a label widget sized to its own text produces a different width for `"Spawn Rate"` than for `"Enable Particles"`, so the control that follows it lands at a different x on every row — a ragged, misaligned column even when the row-internal spacing is otherwise correct.
+
+```java
+// Bad — each row's label sizes itself from its own text, so the controls
+// that follow land at a different x on every row, even though spacing
+// between label and control is consistent within each row individually.
+LinearLayout row1 = LinearLayout.horizontal().spacing(4);
+row1.add(ButtonWidget.builder(Text.translatable("config.mymod.spawn_rate"), b -> {}).build());
+row1.add(sliderWidget);
+
+LinearLayout row2 = LinearLayout.horizontal().spacing(4);
+row2.add(ButtonWidget.builder(Text.translatable("config.mymod.enable_particles"), b -> {}).build());
+row2.add(toggleWidget);
+
+// Good — named constants applied uniformly via explicit bounds, so every
+// row's label/control/reset columns line up regardless of label text length.
+private static final int ROW_WIDTH = 200;
+private static final int LABEL_WIDTH = 100;
+private static final int CONTROL_WIDTH = 80;
+private static final int RESET_WIDTH = 20;
+
+Text spawnRateLabel = Text.translatable("config.mymod.spawn_rate");
+this.addDrawableChild(ButtonWidget.builder(spawnRateLabel, b -> {})
+    .bounds(x, y, LABEL_WIDTH, 20).build());
+this.addDrawableChild(sliderWidget); // constructed with CONTROL_WIDTH, at x + LABEL_WIDTH + spacing
+this.addDrawableChild(resetButton);  // constructed with RESET_WIDTH, at row's right edge
+```
 
 ### Flex-Style Layout (Weighted/Proportional Sizing)
 
@@ -85,6 +159,27 @@ Any screen whose content can exceed the available vertical space at a supported 
 - Reserve room for the scrollbar itself in the content's available width (Minecraft's default scrollbar is 6px wide) so scrollable rows don't visually collide with, or get obscured by, the scrollbar track.
 - A scrollable region must stay usable by mouse wheel and by keyboard (Page Up/Down at minimum, arrow-key traversal if the contained widgets support focus traversal) — do not rely on click-and-drag as the sole scrolling input.
 - Test scrolling at the smallest supported GUI scale/aspect ratio combination that actually forces scrolling to activate — a screen whose scroll path never triggers during development, because the dev's own window is large enough to fit everything, is not verified.
+- **Compute the available height from known fixed reserved space, not from a shared layout's emergent size.** When wrapping content in `ScrollableLayout`, the height passed to its constructor must be derived from `this.height` minus named constants for whatever fixed-height chrome surrounds it (a header row, a footer/button row, top/bottom margins) — not from measuring some other part of the same shared `Layout` tree, whose size can change for reasons unrelated to how much room the scroll region should get. Deriving it from a sibling's emergent size ties the scroll region's height to that sibling's content, so the scroll region silently grows or shrinks whenever the sibling does, independent of the actual available screen space. *(Discovered as a fix for a real reported bug — content not fitting at 16:9 — in a sibling mod already following this standard; this extends the Scrollable Content rules above rather than replacing them.)*
+
+```java
+// Bad — scrollable height derived from measuring another part of the tree;
+// if headerGroup's own height changes (e.g. a longer title wraps to two
+// lines), the scroll region's available height silently changes too, for
+// a reason that has nothing to do with actual available screen space.
+int availableHeight = this.height - headerGroup.getHeight() - footerGroup.getHeight();
+ScrollableLayout scrollable = new ScrollableLayout(content, availableHeight);
+
+// Good — available height computed from this.height minus named constants
+// for the fixed-height chrome around it, independent of any other part of
+// the tree's emergent size.
+private static final int HEADER_HEIGHT = 24;
+private static final int FOOTER_HEIGHT = 28;
+private static final int TOP_MARGIN = 8;
+private static final int BOTTOM_MARGIN = 8;
+
+int availableHeight = this.height - HEADER_HEIGHT - FOOTER_HEIGHT - TOP_MARGIN - BOTTOM_MARGIN;
+ScrollableLayout scrollable = new ScrollableLayout(content, availableHeight);
+```
 
 ### Aspect Ratio & Window Size
 
@@ -240,6 +335,68 @@ itemIdField.setChangedListener(value -> {
     suggestor.setWindowActive(!value.isEmpty());
     suggestor.refresh();
 });
+```
+
+---
+
+## Toggle & Enum Fields: Prefer `CycleButton`
+
+> Discovered as a fix for a real reported bug (inconsistent click/label behavior across settings rows) in a sibling mod already following this standard.
+
+A boolean or fixed-enum-valued field must use `CycleButton.onOffBuilder(...)` (for booleans) or `CycleButton.builder(...).withValues(...)` (for a fixed set of enum values) rather than a plain `ButtonWidget` whose label text is manually re-rendered on every click to show the current value. A hand-rolled toggle button re-implements, and easily gets subtly wrong, several things `CycleButton` already provides:
+
+- The vanilla-standard "Label: Value" combined display (e.g. `Enable Particles: ON`), matching how every other vanilla options screen presents a toggle — a hand-rolled label string is an easy place for that formatting to drift row-to-row.
+- Consistent click behavior (left-click advances, right-click reverses) and narration text describing both the field and its current value, generated automatically rather than authored per-field.
+- An `active`-gating pattern for read-only/non-interactive states (`.build()` widgets support `.active = false` the same as any `ClickableWidget`) without extra bookkeeping to separately track "is this field currently editable" alongside "what is this field's current value."
+
+```java
+// Bad — hand-rolled toggle; label text must be manually re-rendered on every
+// click, and click/narration/disabled-state behavior are all reimplemented
+// rather than inherited from a shared, tested widget.
+boolean[] enabled = { config.particlesEnabled };
+ButtonWidget toggle = ButtonWidget.builder(
+    Text.literal("Enable Particles: " + (enabled[0] ? "ON" : "OFF")),
+    b -> {
+        enabled[0] = !enabled[0];
+        b.setMessage(Text.literal("Enable Particles: " + (enabled[0] ? "ON" : "OFF")));
+        config.particlesEnabled = enabled[0];
+    }).build();
+
+// Good — CycleButton owns the value, the "Label: Value" display, click
+// behavior, and narration; the callback only needs to react to the change.
+CycleButton<Boolean> toggle = CycleButton.onOffBuilder(config.particlesEnabled)
+    .build(Text.translatable("config.mymod.enable_particles"),
+        (button, value) -> config.particlesEnabled = value);
+```
+
+For a fixed-enum field (not just boolean), `CycleButton.builder(Enum::displayName).withValues(MyEnum.values())` gives the same benefits — do not hand-roll a "click to advance through values" button for an enum any more than for a boolean.
+
+---
+
+## Confirm/Dialog Screens
+
+> Discovered as a fix for a real reported bug (message text overflowing/overlapping the button row) in a sibling mod already following this standard.
+
+A confirm/dialog screen presenting a message plus multiple buttons (a "delete this?" confirmation, a "discard changes?" prompt) must use `MultiLineTextWidget` for the message, not `StringWidget` — `StringWidget` does not wrap, so any message longer than the dialog is wide either overflows past the dialog's edges or gets silently truncated, and neither is acceptable for a message the player is meant to read before making a destructive choice.
+
+- Size the `MultiLineTextWidget` wider than the button column beneath it — dialog messages are typically full sentences and need more horizontal room than a row of short button labels does.
+- Group the message and the button row in a `LinearLayout` using `LinearLayout.defaultCellSetting().alignHorizontallyCenter()` so the wider message and the narrower button row still share a single visual centerline, rather than each being centered against a different reference width and reading as misaligned relative to each other.
+
+```java
+// Bad — StringWidget doesn't wrap; a longer confirmation message overflows
+// past the dialog's edges instead of wrapping to a second line.
+StringWidget message = new StringWidget(
+    Text.translatable("gui.mymod.confirm_delete_message"), textRenderer);
+
+// Good — MultiLineTextWidget wraps at its given width, sized wider than the
+// button row beneath it, with both centered on a shared centerline.
+MultiLineTextWidget message = new MultiLineTextWidget(
+    Text.translatable("gui.mymod.confirm_delete_message"), textRenderer)
+    .setMaxWidth(220);
+
+LinearLayout dialog = LinearLayout.vertical().spacing(8);
+dialog.add(message, LinearLayout.createLayoutSettings());
+dialog.add(buttonRow, LinearLayout.defaultCellSetting().alignHorizontallyCenter());
 ```
 
 ---
