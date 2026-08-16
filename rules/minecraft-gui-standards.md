@@ -57,6 +57,45 @@ Confirming the `Layout` API's classes/methods actually exist (`javap` against th
 
 ---
 
+## Margins, Spacing & Responsive Layout
+
+Every custom screen must reserve a fair outer margin and consistent inter-element spacing, and must lay out relative to the screen's actual current `width`/`height` rather than a hardcoded assumption — Minecraft's window is resizable and players run every aspect ratio from a narrow inset window to an ultrawide monitor, not just the 16:9 default this project targets.
+
+### Margins & Spacing
+
+- **Outer margin:** minimum 8px between the screen edge (or the containing panel/border texture's own edge, if the screen is drawn inside one) and the outermost widget on every side. 8px matches the edge margin vanilla's own screens use and reads comfortably at GUI Scale Auto without feeling cramped. A background panel's own texture inset counts toward this margin if present, but never reduces the *net* margin below 8px.
+- **Inter-widget spacing:** minimum 4px between adjacent controls in the same row/column; step up to 8px between logically distinct groups (e.g. between a block of field rows and the button row beneath it) so grouping reads clearly without needing an explicit divider line. Set this once per layout via `LinearLayout.spacing(int)` rather than manually offsetting each child's position by hand.
+- **Button height:** never below Minecraft's own default `ButtonWidget` height (20px). Shrinking button height to cram more rows onto the screen is the same anti-pattern the Scaling & Readability section already prohibits for text, and it degrades click-target size along with readability.
+- **Button row width:** buttons in the same row default to equal width with consistent spacing between them (`LinearLayout` handles this directly — see Construction Method above), not ad hoc per-button sizing based on label length. A ragged, unevenly-sized button row reads as unfinished.
+
+### Flex-Style Layout (Weighted/Proportional Sizing)
+
+Compute widget sizes as a function of the screen's current `width`/`height` (and the space actually left over after subtracting margins and sibling widgets), not literal pixel constants baked in for one target resolution:
+
+- Use `LinearLayout`'s child-weighting (or manual proportional math against `this.width`/`this.height` where a layout widget's own weighting API doesn't cover the case) so a row or column's children share available space proportionally — the same intent as a CSS flex row's `flex-grow` — rather than each child claiming a fixed pixel width that only happens to fit at one screen size.
+- Recompute layout from the screen's *current* dimensions every time `init()`/`repositionElements()` runs, including after Minecraft's `resize()` callback fires. Do not cache a layout computed once at construction time and keep reusing it after the window is resized — that leaves stale positions/sizes rendered against a window shape they were never computed for.
+- Where content genuinely doesn't fit at the current size, prefer letting the container reflow (wrap to more rows, shrink proportionally within its own min/max bounds) over letting content silently clip past the screen's edge or overlap another element.
+
+### Scrollable Content
+
+Any screen whose content can exceed the available vertical space at a supported GUI scale/aspect ratio (a settings list, a long button menu, a variable-length list of entries) must be wrapped in a scrollable container rather than left to run off-screen or forcibly compressed to fit:
+
+- Use Minecraft's own scroll-capable layout/widget — `ScrollableLayout` wrapping a `LinearLayout` of content for a general mixed-content region, or `ContainerObjectSelectionList`/`ElementListWidget` for a homogeneous repeating list — rather than hand-rolling scroll-offset math against raw `DrawContext` calls.
+- Per the Layout Container Semantics rule above, run the content's own arrangement pass (`arrangeElements()` or equivalent) **before** wrapping it in the scrollable container. A scrollable wrapper snapshots child positions at wrap time; wrapping still-unarranged content produces a permanently broken scroll region that a later arrangement pass elsewhere in the tree cannot retroactively fix.
+- Reserve room for the scrollbar itself in the content's available width (Minecraft's default scrollbar is 6px wide) so scrollable rows don't visually collide with, or get obscured by, the scrollbar track.
+- A scrollable region must stay usable by mouse wheel and by keyboard (Page Up/Down at minimum, arrow-key traversal if the contained widgets support focus traversal) — do not rely on click-and-drag as the sole scrolling input.
+- Test scrolling at the smallest supported GUI scale/aspect ratio combination that actually forces scrolling to activate — a screen whose scroll path never triggers during development, because the dev's own window is large enough to fit everything, is not verified.
+
+### Aspect Ratio & Window Size
+
+16:9 is this project's default target and reference size for initial layout design, but every custom screen must remain fully usable outside it — Minecraft's window is freely resizable, and a meaningful share of players run something other than 16:9.
+
+- Verify each custom screen at, at minimum: 16:9 (the reference), a narrower ratio (4:3, or a small/near-square resized window), and an ultrawide ratio (21:9 or wider). A layout computed relative to `width`/`height` per the Flex-Style Layout rule above should hold up across all three without manual per-ratio special-casing — if a screen needs ratio-specific branching to stay usable, treat that as a signal the layout math itself isn't actually proportional yet, not as a reason to add a branch.
+- At narrow/small window sizes, prefer reflowing content — stacking what would be a horizontal row into a vertical column, or activating scrolling per the Scrollable Content rule above — over letting elements shrink past the button-height/text-size floors already established, or overlap/clip each other.
+- At very wide (ultrawide) windows, don't stretch content edge-to-edge just because horizontal space is available. Cap a content region's width to a comfortable reading/interaction size and center it, the same restraint most vanilla Minecraft screens apply (their panels stay a fixed comfortable width even in a maximized ultrawide window). Unused side space at extreme aspect ratios is expected and acceptable; artificially stretched button rows or text lines are not.
+
+---
+
 ## Texture & Identifier Naming
 
 GUI textures follow Minecraft's own asset convention (see the Identifier-path exception in `fabric-mod-standards.md`):
