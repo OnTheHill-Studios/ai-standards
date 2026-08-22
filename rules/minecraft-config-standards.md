@@ -21,6 +21,8 @@ Before a field gets a GUI control, a command, or a JSON entry, classify it as on
 
 This classification is not cosmetic — it determines which command root the field's command lives under (see below), which GUI tab it's placed on, and whether it needs a sync payload at all. Do it explicitly per field (a doc-comment on the field, or a column in the spec) rather than deciding ad hoc during implementation; a field that's ambiguous between the two almost always turns out to be server-authoritative once you ask "does this need to be the same for every player."
 
+**Before writing a GUI control for a server-authoritative field, locate the mod's existing config screen and extend it — do not default to building a new one.** The Core Requirement above states the screen must be single and consolidated, but that's a property of the finished mod; it doesn't by itself stop an implementer mid-task from reaching for a new `Screen` subclass when adding fields feels like it wants its own layout. Check for an existing config screen (grep for `extends Screen` under `client/screen/`, or check the Mod Menu factory / `gui` command target from Consolidated GUI below) before writing one. If a screen already exists, add the new field's controls to its admin tab; only build a new screen if none exists yet.
+
 ### Command Roots: `<modid>` (Client) vs `<modid>-admin` (Server)
 
 Give the two categories entirely separate command roots rather than picking disjoint sub-literals under one shared root:

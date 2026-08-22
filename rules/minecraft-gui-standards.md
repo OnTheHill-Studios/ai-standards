@@ -230,9 +230,11 @@ Unlike Unity UI Toolkit (which ships no runtime tooltip renderer at all, requiri
 
 ### When Tooltips Are Required
 
-- **Anything interactable** without immediately self-evident behavior from its label alone — icon-only buttons, sliders, toggles.
+**Every `Label` and `Button` in a custom screen must have a tooltip — no exceptions for a plainly-labeled control.** Earlier drafts of this standard exempted a "clearly-labeled text button whose translatable label already states its full action" (e.g. `Save`, `Cancel`) from needing one; that carve-out is removed. A tooltip is required even when the label is unambiguous, so tooltip coverage doesn't depend on a case-by-case judgment call about whether a given label counts as "self-evident enough" — that judgment call is exactly where coverage gaps crept in. This applies specifically to `Label`s and `Button`s (including plain text buttons); it does not create a requirement for non-interactive, non-label decorative elements (background textures, divider lines, panel art) that are neither.
+
+- **Anything interactable** without immediately self-evident behavior from its label alone — icon-only buttons, sliders, toggles — still needs a tooltip, as before; this was already required and remains so.
 - **Abbreviated or symbolic UI text** — same rule as the Unity standard: any abbreviated unit/measurement shown in the UI must have a tooltip spelling out the full meaning.
-- Tooltips are **not required** for a clearly-labeled text button whose translatable label already states its full action, or for purely decorative background elements.
+- **Every other `Label` and `Button`**, including a plainly-labeled text button like `Save`, `Cancel`, or `Close` — a tooltip is required even though the label alone would otherwise be understandable. Restate the action in the tooltip rather than leaving it blank or duplicating the label verbatim with no added information (e.g. a `Save` button's tooltip can note *what* gets saved and to where, not just repeat the word "Save").
 
 ### Config Field Tooltips: Label Describes, Input Field States Units
 
