@@ -86,6 +86,42 @@ Not every field needs a command path — but the settings most important or most
 
 ---
 
+### Singleplayer/LAN Host Is Exempt From Op-Gating
+
+The op-gating rule above (`.requires(source -> source.hasPermissionLevel(N))` on every `/<modid>-admin` command) assumes a trust boundary between the server owner and untrusted remote clients — a concept that only exists in multiplayer. Applied literally to a singleplayer world, it locks the host out of their own mod's settings: a freshly created world defaults to "Allow Cheats" off, which means vanilla never auto-grants the local player operator status, so a plain `hasPermissionLevel(N)` check sees permission level 0 for the host — indistinguishable from a non-op player on someone else's dedicated server. Requiring the host to enable cheats just to reach their own `-admin` commands (with unrelated side effects like disabling achievements) is not a real permission boundary; it is the standard's own gating rule misfiring against a player who has no one else to be untrusted relative to.
+
+**Every `-admin` permission check must special-case `MinecraftServer#isSingleplayer()` before falling back to the real op/permission check:**
+
+```java
+// Bad — locks out a singleplayer host with cheats off, since a fresh
+// integrated server grants permission level 0 to the local player.
+private static boolean hasPermission(final CommandSourceStack source)
+{
+    return Permissions.check(source, "mymod.admin", PermissionLevel.GAMEMASTERS);
+}
+```
+
+```java
+// Good — the integrated-server host (and any LAN guest) is always
+// permitted; the real permission check only runs against a genuine
+// dedicated server's remote clients.
+private static boolean hasPermission(final CommandSourceStack source)
+{
+    final MinecraftServer server = source.getServer();
+    if (server.isSingleplayer())
+    {
+        return true;
+    }
+    return Permissions.check(source, "mymod.admin", PermissionLevel.GAMEMASTERS);
+}
+```
+
+Apply this same `isSingleplayer()` special-case everywhere the standard elsewhere gates on op/permission status for a server-authoritative field: the `-admin` command tree's `.requires(...)` checks (CLI section above), the admin GUI tab's interactive-vs-read-only presentation (Consolidated GUI below), and what the sync payload includes for the mandatory non-op read-only setting (below) — all of them should treat the singleplayer/LAN host as permitted, full stop, rather than running the real check against them.
+
+**"Open to LAN" counts as `isSingleplayer()` too, and that is deliberate, not an oversight.** `MinecraftServer#isSingleplayer()` returns `true` for both a true singleplayer world and one opened to LAN — the same case `fabric-mod-standards.md`'s "Singleplayer and LAN Fire the Same Lifecycle Events" note already treats as one throughout that file. A player who opens their world to LAN is choosing to extend host-level trust to whoever joins; LAN guests get the same exemption as the host himself under this rule. If a mod ever needs a narrower exemption that covers the host but not LAN guests, that is a deliberate deviation from this rule requiring its own justification in the spec — not the default.
+
+---
+
 ## Mandatory Setting: Non-Op Read-Only View of Server Settings
 
 Every mod must define one additional server-authoritative setting: whether non-op players are permitted a **read-only** view of server-authoritative settings at all. It follows the same rules as any other server-authoritative field (getter/setter, stored in the server JSON, settable via an op-gated `-admin` command, synced to clients) — but its value governs what the server is willing to *send* a non-op client in the first place, not merely what the client chooses to render, so treat it as gating the sync payload's contents, not as a pure UI toggle.
@@ -122,23 +158,43 @@ Every config field exposed in the GUI ships with an adjacent **reset-to-default*
 - **Admin-tab resets are still writes, and follow the same authority rules as any other admin-tab edit.** A non-op viewer sees the admin tab's controls — including its reset buttons — disabled/greyed-out under the same three-case rule Consolidated GUI describes above; a section-wide reset on the admin tab, once saved, goes out through the same op-gated `-admin` command/payload path a normal field edit would, never as a silent local write.
 - **Both reset actions are undoable up to the next Save.** Since reset only edits in-screen pending state (see above), a player who resets a field or an entire section by mistake can still back out by navigating away without saving, the same as any other unsaved edit.
 
+### Field Row Layout: Label, Value-Only Control, Reset — All Reset Buttons Aligned
+
+Every field row uses three fixed-width columns, left to right: a **label** (the portion of the row's text that never changes for that field, e.g. "Keybind Item Requirement"), a **control** showing only the current value (e.g. "Hotbar" — not the label baked into the same widget as "Keybind Item Requirement: Hotbar"), and this field's own **reset button**. All three columns use the same fixed pixel widths on every row in the tab/section, so every row's reset button lands at the exact same X coordinate — the reset buttons read as one aligned column down the right edge of the screen, not scattered at whatever X each row's own label/value text happened to push it to.
+
+- **Separate the label from the value in the control itself.** A `CycleButton` (or equivalent toggle/enum control) defaults to rendering `"Label: Value"` as one combined string — call its `displayOnlyValue()` builder method (or the equivalent on whatever widget kit the project uses) so the control shows only the value, and place the label as its own separate `StringWidget` (or equivalent) immediately to its left. This is what makes the fixed-column alignment possible: a combined "Label: Value" string's length depends on the value's current selection, so its column width would need to change per-row and per-selection — splitting them lets both columns stay a fixed width regardless of which value is currently selected.
+- **Give the label column a comfortable fixed width, not the longest label's full width.** Sizing the label column to fit the single longest label on the screen wastes horizontal space on every shorter-labeled row. Pick a width that fits most labels comfortably and let the scrolling-text rule below handle the rest.
+- **A label (or any other fixed-width text) that doesn't fit its column scrolls into view, per the Scrollable Content rules in `minecraft-gui-standards.md`** — the same standard's Text Legibility principle applies to a fixed-width label the same way it applies to a scrollable content region: text a player cannot fully read is not readable text. Where the widget kit provides one (e.g. vanilla's `StringWidget#setMaxWidth(int, TextOverflow.SCROLLING)`), use its built-in scrolling/marquee overflow mode rather than silently clipping or hand-rolling a truncation-with-ellipsis scheme — a label that's cut off with no way to see the rest is a worse outcome than a label that takes an extra moment to read as it scrolls.
+- **A section-wide "Reset All" reads as words, not an icon**, per the project owner's explicit preference established for this pattern — `Text.translatable("gui.mymod.reset_section")` rendered as the button's own label (e.g. "Reset All"), not an icon-only button relying on a tooltip to explain itself. Per-field resets may still use a small icon-only button (see the existing icon-button pattern in this file's sibling `minecraft-gui-standards.md`) since a whole column of them repeating "Reset" as text on every row would be noisier than one recognizable icon repeated down that column; a section-wide reset has no such repetition problem since it appears once.
+
 ```java
-// Per-field row: label, control, and an adjacent reset button that
-// reverts only this field's pending edit to its default.
-LinearLayout row = LinearLayout.horizontal();
-row.addChild(fieldLabel);
-row.addChild(fieldControl);
+// Per-field row: label (own widget, fixed LABEL_WIDTH, scrolling if it
+// overflows), value-only control (fixed CONTROL_WIDTH), and this field's own
+// reset button (fixed RESET_WIDTH, always the row's last child) — together
+// filling ROW_WIDTH, so every row's reset button lands at the same X.
+LinearLayout row = LinearLayout.horizontal().spacing(INTRA_ROW_SPACING);
+
+StringWidget label = new StringWidget(LABEL_WIDTH, ROW_HEIGHT, fieldLabelText, font);
+label.setMaxWidth(LABEL_WIDTH, StringWidget.TextOverflow.SCROLLING);
+row.addChild(label);
+
+CycleButton<SomeEnum> control = CycleButton.builder(SomeEnum::displayName, currentValue)
+    .withValues(SomeEnum.values())
+    .displayOnlyValue() // value only — the label above already carries the field's name
+    .create(0, 0, CONTROL_WIDTH, ROW_HEIGHT, fieldLabelText, (button, newValue) -> { /* ... */ });
+row.addChild(control);
+
 row.addChild(ButtonWidget.builder(
     Text.translatable("gui.mymod.reset_field"),
     button -> fieldControl.setValue(MyModConfig.SPAWN_RATE.defaultValue())
 ).build());
 
-// Section-wide reset: reverts every field on the currently-active tab's
-// pending state, not the whole config object across both tabs.
-ButtonWidget.builder(
-    Text.translatable("gui.mymod.reset_section"),
+// Section-wide reset: full-width text button, words not an icon, reverts
+// every field on the currently-active tab's pending state.
+Button.builder(
+    Text.translatable("gui.mymod.reset_section"), // e.g. "Reset All"
     button -> currentTab.getFields().forEach(f -> f.setValue(f.defaultValue()))
-).build();
+).bounds(0, 0, ROW_WIDTH, ROW_HEIGHT).build();
 ```
 
 ---
@@ -236,6 +292,7 @@ For any config field, before calling it done:
 - [ ] No server-effecting command is registered under the bare `/<modid>` root
 - [ ] `/<modid> gui` opens the consolidated screen on the client tab; `/<modid>-admin gui` opens the same screen on the admin tab
 - [ ] Every `/<modid>-admin` command, including its own `gui` subcommand, is op-gated via `.requires(...)` — no exceptions decided per-field
+- [ ] Op-gating exempts the singleplayer/LAN host via `isSingleplayer()` — permission is enforced only against a real dedicated server's remote clients
 - [ ] Mod Menu's `getModConfigScreenFactory()` returns the same single screen-construction path as both `gui` commands, not a duplicate
 - [ ] `fabric.mod.json` declares Mod Menu as a soft/optional dependency — the mod loads and works fully with Mod Menu absent
 - [ ] The mod defines the mandatory "allow non-op read-only view" server-authoritative setting, defaulting to `true`
