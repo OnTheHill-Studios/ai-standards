@@ -468,6 +468,32 @@ Any mod-bundled `pack.mcmeta` (or `data/<modid>/datapacks/*/pack.mcmeta` for a b
 
 ---
 
+## Gradle Dependency Conventions (`include` vs `implementation`/`compileOnly`)
+
+Loom's `include(...)` configuration performs **jar-in-jar bundling**: it copies the entire contents of that dependency's jar into the mod's own built jar under `META-INF/jars/`, and registers it in `fabric.mod.json`'s `"jars"` array so Fabric Loader extracts and loads it as a nested jar at runtime. This is meaningfully different from `implementation`/`compileOnly`, which only affect the compile/runtime classpath during development and bundle nothing into the shipped artifact. Treat `include` as a heavyweight, opt-in mechanism — not the default way to "make sure a dependency is there."
+
+**Before adding `include` for any dependency, check whether it's already provided by the platform.** A library the loader or a required companion mod already supplies at runtime does not need — and must not get — a redundant bundled copy.
+
+- **MixinExtras specifically:** do not `include` `io.github.llamalad7:mixinextras-fabric` (or the equivalent MixinExtras artifact) if the project's minimum `loader_version` is **0.15.0 or higher**. Fabric Loader 0.15.0+ bundles and self-bootstraps its own copy of MixinExtras, so an `include`d copy is a redundant duplicate shipped to every player regardless of their other mods. Use `compileOnly` instead — it puts the annotations/API on the compile classpath (so the code compiles and mixins using MixinExtras features resolve correctly) without bundling anything into the output jar. Only fall back to `include` if the project's `loader_version` floor is ever dropped below 0.15.0 for a specific compatibility reason.
+
+**General rule for `include`:** only use it for a library that satisfies *both* of the following. Treat every `include` line as something to actively justify, not a default to reach for when a dependency "should probably be there":
+
+1. **Not already available at runtime some other way** — not loader-provided (like MixinExtras on Loader 0.15.0+), and not something a required companion mod already brings in that the player must install anyway (e.g. depending on Fabric API itself never needs `include`, since every player is already expected to have it installed).
+2. **Actually needed present in the shipped jar for every player**, regardless of which other mods they have installed — i.e. there is no reasonable expectation the runtime environment already provides it, and requiring the player to separately install it as its own mod would be worse UX than bundling it.
+
+**Pre-submission check.** Before submitting a build to Modrinth, CurseForge, or any other distribution platform, unzip the built jar and inspect it:
+
+```bash
+unzip -l build/libs/<modid>-<version>.jar | grep "META-INF/jars/"
+unzip -p build/libs/<modid>-<version>.jar fabric.mod.json | grep -A5 '"jars"'
+```
+
+Anything listed under `META-INF/jars/` or in `fabric.mod.json`'s `"jars"` array must have a clear, written-down reason it can't just be `implementation`, `compileOnly`, or a declared player-facing dependency (`depends`/`recommends` in `fabric.mod.json`) instead. If you can't articulate that reason in one sentence, it's very likely an accidental `include` that will get the submission rejected — remove it before submitting.
+
+**Incident precedent:** `com.onthehill.climbing` was rejected from Modrinth review ("Unnecessary redistribution of dependencies... This project appears to include libs or dependencies, unnecessarily redistributing their entire contents.") because `build.gradle` had `include "io.github.llamalad7:mixinextras-fabric:${version}"` alongside an `implementation` line for the same artifact, bundling all ~571 classes (~727KB) of MixinExtras into the shipped jar via Loom's jar-in-jar mechanism. The project's `loader_version` was pinned to 0.19.3 — well above the 0.15.0 floor at which Fabric Loader already bundles and self-bootstraps its own copy of MixinExtras — so the `include`d copy was a pure redundant duplicate. The fix was switching that line to `compileOnly`, which keeps the annotations on the compile classpath without bundling anything into the output jar. Future contributors should treat this as the concrete example of the check above, rather than rediscovering it via a rejected submission.
+
+---
+
 ## Versioning
 
 - Follow semver for the mod's own version (`gradle.properties`'s `mod_version`): breaking save-data or config format changes → major; new content/features → minor; bugfixes → patch.
