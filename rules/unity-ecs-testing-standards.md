@@ -132,7 +132,7 @@ public void OnUpdate_BoostedAndUnboostedEntitiesInSameTick_RegeneratesBoth()
 }
 ```
 
-**Why:** split jobs that share a written component type must be chained, and a missing chain only throws when both queries match entities in the same tick. Tests that use one kind of entity at a time cannot catch this bug, however many of them there are.
+**Why:** split jobs that share a written component type, an `EntityCommandBuffer` writer, or a raw `NativeContainer` writer must be chained, and a missing chain only throws when both queries match entities in the same tick. Tests that use one kind of entity at a time cannot catch this bug, however many of them there are.
 
 ---
 
