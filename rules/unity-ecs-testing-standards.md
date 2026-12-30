@@ -1,6 +1,6 @@
 # Unity ECS Testing Standards
 
-These standards apply to every OnTheHill Unity ECS package with systems under test (e.g. `com.othstudios.ecs.durability`, `com.othstudios.ecs.nature.plants`). They govern how EditMode/PlayMode tests set up their ECS `World` and `ComponentSystemGroup`, via the shared `com.othstudios.ecs.testing` package. For general Unity test coverage requirements (how many tests, naming convention), see `unity-standards.md` and `coding-standards.md`. For package layout and assembly separation, see `unity-package-standards.md`.
+These standards apply to every OnTheHill Unity ECS package with systems under test (e.g. `com.othstudios.ecs.durability`, `com.othstudios.ecs.nature.plants`). They govern how EditMode/PlayMode tests set up their ECS `World` and `ComponentSystemGroup`, via the shared `com.othstudios.ecs.testing` package, and the extra coverage required for systems that split work across several jobs. For general Unity test coverage requirements (how many tests, naming convention), see `unity-standards.md` and `coding-standards.md`. For package layout and assembly separation, see `unity-package-standards.md`.
 
 `com.othstudios.ecs.testing` provides `EcsTestsFixture` and `EcsSystemGroupTestFixture<TGroup>`, modeled directly on Unity's own internal `Unity.Entities.Tests.ECSTestsFixture` pattern (a clean `World` created in `[SetUp]` and torn down in `[TearDown]`).
 
@@ -109,6 +109,30 @@ namespace OnTheHill.ECS.Nature.Plants.Tests
 ```
 
 These package-specific helpers belong in the consuming package's own `Tests/` folder — never in `com.othstudios.ecs.testing`. Keep the shared testing package generic and package-agnostic; it should only ever know about `Unity.Entities` types, never about any OTH package's components or systems.
+
+---
+
+## Split-Query Systems Need a Test Where Every Query Matches
+
+Any system that schedules more than one job over split queries (see "Optional Components — Split Jobs by Query, Not by Lookup" in `unity-ecs-standards.md`) must have at least one test in which **every** query matches at least one entity in the same tick. This is in addition to the per-system coverage required by `unity-standards.md`.
+
+```csharp
+[Test]
+public void OnUpdate_BoostedAndUnboostedEntitiesInSameTick_RegeneratesBoth()
+{
+    // Arrange: one entity per query, so both jobs have work in the same tick.
+    Entity unboosted = EntityManager.CreateEntity();
+    EntityManager.AddComponentData(unboosted, new HealthComponent { Value = 10f, BaseRegenRate = 1f });
+
+    Entity boosted = EntityManager.CreateEntity();
+    EntityManager.AddComponentData(boosted, new HealthComponent { Value = 10f, BaseRegenRate = 1f });
+    EntityManager.AddComponentData(boosted, new RegenBoostComponent { Rate = 5f, RemainingTime = 10f });
+
+    // Act: update the system group once. Assert: both entities regenerated at their own rate.
+}
+```
+
+**Why:** split jobs that share a written component type must be chained, and a missing chain only throws when both queries match entities in the same tick. Tests that use one kind of entity at a time cannot catch this bug, however many of them there are.
 
 ---
 

@@ -319,7 +319,21 @@ public partial struct HealthRegenBoostedJob : IJobEntity
 }
 ```
 
-Both jobs schedule independently with `.ScheduleParallel()` from `OnUpdate`, and their dependencies combine with `JobHandle.CombineDependencies`.
+**Chain the split jobs when they share a component type that at least one of them writes** — pass each job's handle to the next:
+
+```csharp
+// Both jobs write HealthComponent, so they must be chained even though their queries never overlap.
+JobHandle regenHandle = new HealthRegenJob { DeltaTime = deltaTime }.ScheduleParallel(state.Dependency);
+JobHandle boostedHandle = new HealthRegenBoostedJob { DeltaTime = deltaTime }.ScheduleParallel(regenHandle);
+state.Dependency = boostedHandle;
+```
+
+- **Mutually exclusive queries do not exempt the jobs.** They make the order irrelevant to the result, but the job safety system tracks access per component type, not per entity or chunk, so it still requires the chain. Scheduling both jobs from the same input `JobHandle` throws `InvalidOperationException` (`The previously scheduled job X writes to the ComponentTypeHandle<T> ...`) when the second job is scheduled.
+- **`JobHandle.CombineDependencies` does not replace the chain.** It only makes later work wait for both jobs; the exception is thrown earlier, when the second job is scheduled.
+- **Each job still runs in parallel across its own chunks.** Only overlap between the jobs is lost.
+- **Independent scheduling is the exception.** Jobs may be scheduled from the same input `JobHandle` and combined with `JobHandle.CombineDependencies` only when every component type they share is read-only in all of them, and they share no raw `NativeContainer` writer (see [Pattern 2](#pattern-2--chaining-separately-scheduled-jobs-that-share-a-written-nativecontainer-or-component-type)).
+
+The exception only appears when both queries match entities in the same tick, and only in the Editor or in builds with safety checks enabled. See `unity-ecs-testing-standards.md` for the test every such system needs.
 
 Default to `.ScheduleParallel()`. Dropping to `.Schedule()` or `.Run()` requires a written justification comment at the call site.
 
@@ -327,33 +341,37 @@ Default to `.ScheduleParallel()`. Dropping to `.Schedule()` or `.Run()` requires
 
 ## Shared Writers and Deferred Job Completion
 
-When more than one scheduled job touches a writer or dependency shared across jobs, three mechanically distinct bugs show up, and they are easy to conflate because they present the same way: code that works in the common case and only breaks (or silently regresses) once scheduling timing or entity counts line up a particular way. Treat them as three separate rules, not one — the fix for one is often the wrong fix for another, and applying it to the wrong container type does not work.
+When more than one scheduled job touches a writer, component type, or dependency shared across jobs, three mechanically distinct bugs show up, and they are easy to conflate because they present the same way: code that works in the common case and only breaks (or silently regresses) once scheduling timing or entity counts line up a particular way. Treat them as three separate rules, not one — the fix for one does not fix another, and a single system can need more than one of them at once.
 
 **Why these are easy to miss in review:**
 - Pattern 1 and Pattern 2 are usually silent unless a query actually matches entities on both sides in the same tick, so a reviewer scanning the diff in isolation sees correct-looking code.
 - Pattern 3 never throws at all — it's a pure performance regression, not a correctness bug, so it won't show up as a test failure either.
-- All three surface around the same visual cue: a `.Complete()` immediately following a schedule call, or more than one `.AsParallelWriter()` / `.ScheduleParallel()` touching the same container in one system. When you see that shape, stop and ask which of these three patterns applies before assuming the existing code is fine.
+- All three surface around the same visual cue: a `.Complete()` immediately following a schedule call, or more than one `.AsParallelWriter()` / `.ScheduleParallel()` touching the same container or component type in one system. When you see that shape, stop and ask which of these three patterns apply before assuming the existing code is fine.
 
 ### Pattern 1 — Reusing a Single `EntityCommandBuffer.ParallelWriter` Per Tick
 
-`EntityCommandBuffer.AsParallelWriter()` claims/checks the ECB's own safety handle **on every call**. Calling it a second time in the same tick while an earlier-vended writer's job is still in flight throws at runtime. The fix is **not** to chain the jobs — it's to call `.AsParallelWriter()` exactly **once**, store the result in a local, and pass that same value to every job that needs it that tick. The jobs can still all be scheduled independently off the same input `JobHandle`; only the writer acquisition needs to happen once.
+`EntityCommandBuffer.AsParallelWriter()` claims/checks the ECB's own safety handle **on every call**. Calling it a second time in the same tick while an earlier-vended writer's job is still in flight throws at runtime. Chaining the jobs does **not** fix this — the fix is to call `.AsParallelWriter()` exactly **once**, store the result in a local, and pass that same value to every job that needs it that tick.
 
-**Bad — `AsParallelWriter()` called once per job; throws if `FooInstantJob`'s job is still running when `FooGradualJob`'s call happens:**
+Sharing one ECB writer does not itself require a chain, but the jobs must still be chained if they share a component type that at least one of them writes. That is common for instant/gradual pairs — see [Optional Components — Split Jobs by Query, Not by Lookup](#optional-components--split-jobs-by-query-not-by-lookup).
+
+**Bad — `AsParallelWriter()` called once per job; throws if `FooInstantJob`'s job is still running when `FooGradualJob`'s call happens, even though the jobs are chained:**
 ```csharp
 JobHandle instantHandle = new FooInstantJob { Ecb = ecb.AsParallelWriter() }.ScheduleParallel(state.Dependency);
-JobHandle gradualHandle = new FooGradualJob { Ecb = ecb.AsParallelWriter() }.ScheduleParallel(state.Dependency);
+JobHandle gradualHandle = new FooGradualJob { Ecb = ecb.AsParallelWriter() }.ScheduleParallel(instantHandle);
 ```
 
-**Good — acquire the writer once, reuse the same value. Jobs can still be scheduled independently:**
+**Good — acquire the writer once, reuse the same value. The chain is there because both jobs write the same component, not because they share the ECB writer:**
 ```csharp
 var ecbWriter = ecb.AsParallelWriter();
 JobHandle instantHandle = new FooInstantJob { Ecb = ecbWriter }.ScheduleParallel(state.Dependency);
-JobHandle gradualHandle = new FooGradualJob { Ecb = ecbWriter }.ScheduleParallel(state.Dependency);
+JobHandle gradualHandle = new FooGradualJob { Ecb = ecbWriter }.ScheduleParallel(instantHandle);
 ```
 
-### Pattern 2 — Chaining Separately-Scheduled Jobs That Share a Raw `NativeContainer` Writer
+### Pattern 2 — Chaining Separately-Scheduled Jobs That Share a Written `NativeContainer` or Component Type
 
-This is the opposite fix for a different container family. A `NativeParallelHashMap`/`NativeParallelMultiHashMap`'s `ParallelWriter` supports concurrent writes from worker threads within one `Schedule` call, but the job safety system still requires separately scheduled jobs that write the same container to be chained — scheduling two unrelated jobs off the same input `JobHandle` (even if each calls `.AsParallelWriter()` on its own) throws `InvalidOperationException`: `"previously scheduled job X writes to ... you must include it as a dependency of the newly scheduled job."` The fix here is to chain the schedule calls themselves.
+This is a different fix for a different safety check. A `NativeParallelHashMap`/`NativeParallelMultiHashMap`'s `ParallelWriter` supports concurrent writes from worker threads within one `Schedule` call, but the job safety system still requires separately scheduled jobs that write the same container to be chained — scheduling two unrelated jobs off the same input `JobHandle` (even if each calls `.AsParallelWriter()` on its own) throws `InvalidOperationException`: `"previously scheduled job X writes to ... you must include it as a dependency of the newly scheduled job."` The fix here is to chain the schedule calls themselves.
+
+**The same rule and fix apply to component types accessed through `IJobEntity` or `IJobChunk`.** If two jobs share a component type and at least one of them writes it, chain them, even when their queries can never match the same entity. See [Optional Components — Split Jobs by Query, Not by Lookup](#optional-components--split-jobs-by-query-not-by-lookup) for the full rule, a component example, and when independent scheduling is allowed. The examples below show the raw-container case.
 
 **Bad — both scheduled from the same `state.Dependency`, no relation to each other:**
 ```csharp
@@ -367,7 +385,7 @@ JobHandle a = new FooJob { Map = map.AsParallelWriter() }.ScheduleParallel(state
 JobHandle b = new BarJob { Map = map.AsParallelWriter() }.ScheduleParallel(a);
 ```
 
-**Pattern 1's fix and Pattern 2's fix are not interchangeable.** Deduping the writer-acquisition call (Pattern 1) does nothing for the dependency-tracking failure in Pattern 2, and chaining schedule calls (Pattern 2) does nothing for the repeated-`AsParallelWriter()` failure in Pattern 1. Which one applies depends on which container type is involved and which safety check is actually failing — don't cargo-cult one fix onto the other bug.
+**Pattern 1's fix and Pattern 2's fix are not interchangeable.** Deduping the writer-acquisition call (Pattern 1) does nothing for the dependency-tracking failure in Pattern 2, and chaining schedule calls (Pattern 2) does nothing for the repeated-`AsParallelWriter()` failure in Pattern 1. Which one applies depends on what the jobs share and which safety check is actually failing — don't cargo-cult one fix onto the other bug. A system can need both at once: two jobs that record to one ECB and write the same component need a single writer acquisition (Pattern 1) **and** a chain (Pattern 2).
 
 ### Pattern 3 — Deferring `JobHandle` Completion for Cross-System Raw-Container Pipelines
 
@@ -413,11 +431,11 @@ public void OnUpdate(ref SystemState state)
 }
 ```
 
-This rule scopes specifically to raw containers outside automatic dependency tracking. Ordinary `IComponentData` field access through the normal query mechanism does not need this pattern — the ECS world already handles that dependency chaining for you.
+This rule scopes specifically to raw containers outside automatic dependency tracking. Ordinary `IComponentData` field access through the normal query mechanism does not need this pattern — the ECS world already handles that dependency chaining **between systems**, through `state.Dependency`. It does not chain jobs that one system schedules with explicit handles in the same `OnUpdate`; those follow [Pattern 2](#pattern-2--chaining-separately-scheduled-jobs-that-share-a-written-nativecontainer-or-component-type).
 
 ### Retroactive Audit Guidance
 
-If you encounter an existing `.Complete()` call, a repeated `.AsParallelWriter()` call, or multiple jobs sharing one container's writer while working in a package — even on an unrelated task — pause and check which of these three patterns applies. Flag it or fix it rather than silently leaving a known-suboptimal or fragile pattern in place.
+If you encounter an existing `.Complete()` call, a repeated `.AsParallelWriter()` call, or multiple jobs sharing one container's writer or a written component type while working in a package — even on an unrelated task — pause and check which of these three patterns apply. Flag it or fix it rather than silently leaving a known-suboptimal or fragile pattern in place.
 
 ---
 

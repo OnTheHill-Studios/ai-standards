@@ -230,3 +230,5 @@ For every new ECS System, write exactly:
 - **1 Happy Path test** — normal operation with ideal inputs
 - **2 Boundary/Limit tests** — test zero and maximum bounds
 - **1 Negative/Toxicity test** — invalid or extreme input that must not crash or produce `NaN`
+
+ECS systems that schedule more than one job over split queries need one further test — see `unity-ecs-testing-standards.md`.
